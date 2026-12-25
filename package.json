@@ -15,7 +15,8 @@
     "test:updater": "node tools/test-updater.js",
     "bump": "node tools/bump-version.mjs",
     "apk": "bash tools/build-apk.sh",
-    "release": "node tools/release.mjs"
+    "release": "node tools/release.mjs",
+    "publish:mchub": "node tools/publish-mchub.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.6.11",

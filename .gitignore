@@ -11,3 +11,4 @@ android/local.properties
 *.jks
 *.keystore
 .DS_Store
+.e2e-shots/

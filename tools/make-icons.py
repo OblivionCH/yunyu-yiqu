@@ -8,9 +8,15 @@ RES = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'res')
 RED = (184, 68, 52, 255)
 PAPER = (243, 237, 225, 255)
 WHITE = (255, 248, 239, 255)
-FONT = 'C:/Windows/Fonts/simsunb.ttf'
-if not os.path.exists(FONT):
-    FONT = 'C:/Windows/Fonts/msyhbd.ttc'
+# 注意：simsunb.ttf 是 SimSun-ExtB（仅扩展 B 区），不含「弈」等常用字，曾导致图标/启动图渲染成方框；
+# 这里按顺序选用确实含常用汉字的字体（微软雅黑粗体 → 黑体 → 等线粗体）
+FONT_CANDIDATES = [
+    'C:/Windows/Fonts/msyhbd.ttc',
+    'C:/Windows/Fonts/simhei.ttf',
+    'C:/Windows/Fonts/Dengb.ttf',
+    'C:/Windows/Fonts/msyh.ttc',
+]
+FONT = next((f for f in FONT_CANDIDATES if os.path.exists(f)), FONT_CANDIDATES[0])
 
 DENSITIES = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
 

@@ -87,6 +87,27 @@ GitHub Actions（`Release APK`）随后自动完成：
 
 > 所有升级版本必须沿用同一把签名密钥，否则 Android 会拒绝覆盖安装。
 
+### 同步到「云屿」软件中心（本机 8787）
+
+除 GitHub Release 外，「云屿弈趣」也上架在本机资源站「云屿」（`F:/文件服务器`，端口 8787）的软件中心，包名 `club.yunyu.yiqu`，渠道 `stable`：
+
+- 应用落地页：`http://127.0.0.1:8787/a/club.yunyu.yiqu`
+- 更新日志：`http://127.0.0.1:8787/apps/changelog?pkg=club.yunyu.yiqu`
+- 更新器契约（公开只读）：`GET /api/apps/club.yunyu.yiqu/latest?channel=stable&versionCode=103`、`GET /api/apps/club.yunyu.yiqu/download/<releaseId>`、Atom `/feed/apps/club.yunyu.yiqu.xml`
+
+每次 GitHub 发布完成后，把新版本同步上架到软件中心只需一条命令：
+
+```bash
+npm run publish:mchub            # 默认上传 dist/yunyu-yiqu-<版本>.apk（CI 产物），自动读取版本号与更新说明
+npm run publish:mchub -- --dry-run   # 先看计划；--force 允许强制重传；--json 输出机器可读结果
+```
+
+脚本 `tools/publish-mchub.mjs` 的行为：读取 `android/app/build.gradle` 的 `versionName`/`versionCode` 与 `releases/version.json` 的更新说明 → 首次运行时创建应用并上传印章图标 → 上传 APK 生成草稿 → 上架 → 回读 `/latest` 校验版本与 SHA-256。幂等：软件中心已上架版本号不低于本次版本时直接跳过（退出码 0）。发布账号从 `~/.mchub-android/sync.env` 读取（`MCHUB_API_URL` / `MCHUB_ADMIN_USER` / `MCHUB_ADMIN_PASS`，即云屿发布账号 `apk-sync`），也可用环境变量或 `--api/--username/--password` 覆盖；`--no-env-file` 可忽略该文件。其它参数：`--apk`、`--changelog`、`--icon`、`--no-icon`、`--channel`、`--no-publish`、`--update-info`（同步名称/简介）、`--icon-only`（只更新图标/信息，不上传 APK）。云屿服务需处于运行状态（`F:/文件服务器` 的 `scripts\start-hidden.bat`）。
+
+> 图标由 `tools/make-icons.py` 生成。注意不要用 `simsunb.ttf`（SimSun-ExtB 只含扩展 B 区汉字，会把「弈」画成方框）——脚本已改用微软雅黑粗体等含常用汉字的字体；v1.0.3 的 APK 内启动图/桌面图标仍是旧字体产物，将在下一个版本（重新构建）中修复，软件中心里的应用图标已先行修正。
+
+> 版本号约束：软件中心要求同一应用同一渠道内新版本 `versionCode` 严格递增；`npm run bump` 每次 +1，天然满足。若想发布后自动同步（类似云屿客户端的定时同步），可再为本仓库加一个本机计划任务，按 `releases/version.json` 拉取 GitHub 新版本并调用 `npm run publish:mchub`。
+
 ## 测试
 
 ```bash
