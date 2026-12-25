@@ -59,20 +59,21 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 }
 .brand-text { min-width: 0; }
 .brand-text h1 {
-  margin: 0; font-family: var(--serif); font-size: 21px; letter-spacing: 2px; font-weight: 700;
+  margin: 0; font-family: var(--serif); font-size: 21px; letter-spacing: 1.5px; font-weight: 700;
   white-space: nowrap;
 }
-.brand-text h1 em { font-style: normal; font-size: 13px; color: var(--ink-soft); letter-spacing: 1px; margin-left: 5px; font-weight: 500; }
 .brand-text p {
   margin: 2px 0 0; font-size: 11px; color: var(--ink-faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.topbar-right { display: flex; align-items: center; gap: 6px; flex: none; }
+.topbar-right { display: flex; align-items: center; gap: 5px; flex: none; }
 .net-chip {
   display: inline-flex; align-items: center; gap: 6px;
-  font-size: 11px; color: var(--ink-soft);
-  padding: 6px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line);
+  font-family: inherit; font-size: 11px; line-height: 1; color: var(--ink-soft);
+  padding: 8px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line);
+  cursor: pointer; transition: border-color .15s, color .15s;
 }
+.net-chip:hover { border-color: var(--green); color: var(--green); }
 .net-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
 .net-chip.online .dot { background: #3fa374; box-shadow: 0 0 0 3px rgba(63,163,116,.16); }
 .net-chip.offline .dot { background: var(--accent); }
@@ -82,8 +83,13 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   background: var(--surface); color: var(--ink-soft); transition: all .16s;
 }
 .icon-btn:hover { border-color: var(--green); color: var(--green); }
-#btn-max { background: var(--green-soft); border-color: #b9d8c9; color: var(--green); font-weight: 700; }
-body.board-max #btn-max { background: var(--accent-soft); border-color: #e9c2ba; color: var(--accent-dark); }
+#btn-max { display: none; }
+body.board-max #btn-max {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: var(--accent-soft); border-color: #e9c2ba; color: var(--accent-dark);
+  font-weight: 600; font-size: 12px; padding: 0 10px; min-width: auto;
+}
+body.board-max #btn-drawer { display: none; }
 
 /* ── 布局：桌面三栏 / 移动单栏 ── */
 .layout { display: grid; grid-template-columns: 206px minmax(380px, 1fr) 296px; gap: 14px; align-items: start; }
@@ -91,8 +97,8 @@ body.board-max #btn-max { background: var(--accent-soft); border-color: #e9c2ba;
 /* 游戏导航（由注册中心生成） */
 .game-nav { display: flex; flex-direction: column; gap: 8px; }
 .game-card {
-  display: flex; align-items: center; gap: 10px; width: 100%;
-  padding: 11px 10px; text-align: left;
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 9px 9px; text-align: left;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
   box-shadow: var(--shadow-sm); color: var(--ink);
   transition: transform .16s, border-color .16s, box-shadow .16s;
@@ -103,8 +109,8 @@ body.board-max #btn-max { background: var(--accent-soft); border-color: #e9c2ba;
   border-color: var(--accent); box-shadow: 0 6px 18px rgba(184,68,52,.12);
 }
 .game-icon {
-  width: 36px; height: 36px; flex: none; display: grid; place-items: center;
-  border-radius: 9px; font-size: 19px; font-weight: 700;
+  width: 32px; height: 32px; flex: none; display: grid; place-items: center;
+  border-radius: 9px; font-size: 17px; font-weight: 700;
   background: var(--surface-2); border: 1px solid var(--line);
 }
 .game-card.active .game-icon { background: var(--accent); color: #fff8ef; border-color: var(--accent); }
@@ -186,8 +192,8 @@ body.board-max .board-max-fab { display: none; }
   display: flex; align-items: center; justify-content: center;
 }
 .board-host.xiangqi-board {
-  width: min(calc(100vw - 560px), calc((100dvh - 250px) * 48 / 53), 820px);
-  aspect-ratio: 48 / 53;
+  width: min(calc(100vw - 560px), calc((100dvh - 250px) * 231 / 256), 820px);
+  aspect-ratio: 231 / 256;
 }
 .board-host canvas { display: block; touch-action: manipulation; }
 .board-host.sudoku-board { background: #fffdf8; box-shadow: none; aspect-ratio: auto; flex-direction: column; }
@@ -375,16 +381,18 @@ body.board-max .board-max-fab { display: none; }
 @media (max-width: 1100px) {
   .app { padding: calc(8px + var(--safe-t)) 10px calc(10px + var(--safe-b)); }
   .layout { display: flex; flex-direction: column; gap: 9px; width: 100%; min-width: 0; }
-  .game-nav { flex: none; width: 100%; min-width: 0; flex-direction: row; gap: 7px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: none; }
+  .game-nav { flex: none; width: 100%; min-width: 0; flex-direction: row; gap: 6px; overflow-x: auto; padding: 1px 0 3px; scrollbar-width: none; }
   .game-nav::-webkit-scrollbar { display: none; }
-  .game-card { flex: 0 0 102px; width: 102px; min-width: 0; padding: 7px 9px; flex-direction: column; align-items: center; gap: 4px; border-radius: 11px; }
-  .game-card .game-info { align-items: center; }
-  .game-info strong { font-size: 12px; }
+  /* 手机 / 平板：游戏类型改为紧凑胶囊（图标 + 名称一行），把纵向空间留给棋盘 */
+  .game-card { flex: 0 0 auto; width: auto; min-width: 0; padding: 5px 10px 5px 6px; flex-direction: row; align-items: center; gap: 5px; border-radius: 999px; box-shadow: none; }
+  .game-card .game-info { align-items: flex-start; }
+  .game-info strong { font-size: 12px; letter-spacing: .5px; white-space: nowrap; }
   .game-info small, .game-arrow { display: none; }
-  .game-icon { width: 30px; height: 30px; font-size: 17px; }
-  .stage { width: 100%; min-width: 0; padding: 10px; border-radius: 14px; gap: 8px; }
-  .board-host { width: min(calc(100vw - 76px), calc(100dvh - 285px), 640px); }
-  .board-host.xiangqi-board { width: min(calc(100vw - 76px), calc((100dvh - 285px) * 48 / 53), 580px); }
+  .game-icon { width: 22px; height: 22px; font-size: 13px; border-radius: 50%; }
+  .stage { width: 100%; min-width: 0; padding: 10px 8px; border-radius: 14px; gap: 8px; }
+  .board-shell { padding: 6px; border-radius: 11px; }
+  .board-host { width: min(calc(100vw - 50px), calc(100dvh - 300px), 720px); }
+  .board-host.xiangqi-board { width: min(calc(100vw - 50px), calc((100dvh - 300px) * 231 / 256), 640px); }
   .action-bar { justify-content: center; }
   .board-max-fab span { display: none; }
   .board-max-fab { top: -10px; right: -6px; padding: 6px 8px; }
@@ -408,13 +416,20 @@ body.board-max .board-max-fab { display: none; }
   .drawer-tabs button.active { background: var(--green); border-color: var(--green); color: #fff; }
 }
 @media (max-width: 620px) {
-  .brand-text h1 { font-size: 18px; }
-  .brand-text h1 em, .net-chip span { display: none; }
-  .net-chip { padding: 7px; }
-  .brand-text p { max-width: 46vw; }
-  .seal { width: 34px; height: 34px; font-size: 19px; }
-  .board-host { width: min(calc(100vw - 46px), calc(100dvh - 270px), 520px); }
-  .board-host.xiangqi-board { width: min(calc(100vw - 46px), calc((100dvh - 270px) * 48 / 53), 470px); }
+  .app { padding-left: 6px; padding-right: 6px; }
+  .brand { gap: 8px; }
+  .brand-text h1 { font-size: 17px; letter-spacing: 1px; }
+  .brand-text h1 .brand-name { letter-spacing: 1px; }
+  .net-chip { padding: 6px 8px; font-size: 10px; gap: 4px; }
+  .brand-text p { max-width: 48vw; }
+  .seal { width: 32px; height: 32px; font-size: 18px; }
+  .game-nav { gap: 5px; }
+  .game-card { padding: 4px 9px 4px 5px; }
+  .game-icon { width: 20px; height: 20px; font-size: 12px; }
+  .stage { padding: 9px 5px 10px; gap: 7px; }
+  .board-shell { padding: 4px; border-radius: 10px; }
+  .board-host { width: min(calc(100vw - 32px), calc(100dvh - 258px), 520px); }
+  .board-host.xiangqi-board { width: min(calc(100vw - 32px), calc((100dvh - 258px) * 231 / 256), 470px); }
   .action-bar .btn { flex: 1; padding: 9px 6px; font-size: 11px; min-width: 0; }
   .sudoku-pad button { min-width: 32px; height: 38px; }
 }
@@ -425,15 +440,15 @@ body.board-max .board-max-fab { display: none; }
   .player-strip { padding: 4px 8px; }
   .avatar { width: 28px; height: 28px; font-size: 13px; }
   .board-host { width: min(calc(100vw - 180px), calc(100dvh - 105px), 520px); }
-  .board-host.xiangqi-board { width: min(calc(100vw - 180px), calc((100dvh - 105px) * 48 / 53), 470px); }
+  .board-host.xiangqi-board { width: min(calc(100vw - 180px), calc((100dvh - 105px) * 231 / 256), 470px); }
 }
 
-/* ── 棋盘最大化 ── */
+/* ── 棋盘放大（全屏对弈） ── */
 body.board-max { overflow: hidden; }
 body.board-max .app { max-width: none; padding: 0; height: 100dvh; }
 body.board-max .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 60;
-  height: calc(44px + var(--safe-t)); margin: 0; padding: var(--safe-t) 10px 0;
+  height: calc(42px + var(--safe-t)); margin: 0; padding: var(--safe-t) 8px 0;
   background: rgba(255,253,248,.95); border-bottom: 1px solid var(--line);
 }
 body.board-max .topbar .brand-text { display: none; }
@@ -444,42 +459,60 @@ body.board-max .drawer,
 body.board-max .drawer-backdrop,
 body.board-max .player-strip { display: none !important; }
 body.board-max .stage {
-  height: 100dvh; padding: calc(52px + var(--safe-t)) 10px calc(60px + var(--safe-b)); gap: 0;
+  height: 100dvh; padding: calc(46px + var(--safe-t)) 4px calc(50px + var(--safe-b)); gap: 0;
   justify-content: center; border: 0; border-radius: 0; box-shadow: none; background: #efe7d8;
 }
 body.board-max .stage-bottom {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
-  padding: 7px 10px calc(7px + var(--safe-b));
+  padding: 5px 8px calc(5px + var(--safe-b));
   background: rgba(255,253,248,.95); border-top: 1px solid var(--line);
 }
-body.board-max .board-shell { padding: 7px; border-radius: 10px; }
+body.board-max .action-bar { gap: 5px; }
+body.board-max .action-bar .btn { min-height: 34px; padding: 6px 10px; }
+body.board-max .board-shell { padding: 4px; border-radius: 8px; }
 body.board-max .board-corner { display: none; }
-body.board-max .board-host {
-  width: min(calc(100vw - 34px), calc(100dvh - 150px), 1400px);
-}
+/* 竖屏：棋盘贴边，几乎占满宽度；可用高度按顶栏 + 底部操作条扣除 */
+body.board-max .board-host { width: min(calc(100vw - 18px), calc(100dvh - 108px - var(--safe-t) - var(--safe-b)), 1400px); }
 body.board-max .board-host.xiangqi-board {
-  width: min(calc(100vw - 34px), calc((100dvh - 150px) * 48 / 53), 1268px);
+  width: min(calc(100vw - 18px), calc((100dvh - 108px - var(--safe-t) - var(--safe-b)) * 231 / 256), 1400px);
 }
 body.board-max .sudoku-cell { font-size: clamp(18px, 2.6vw, 44px); }
 body.board-max .sudoku-pad button { min-width: 40px; height: 40px; font-size: 17px; }
-body.board-max .toast { bottom: calc(72px + var(--safe-b)); }
+body.board-max .toast { bottom: calc(64px + var(--safe-b)); }
 body.board-max .player-roster {
-  position: fixed; top: calc(44px + var(--safe-t)); left: 0; right: 0; z-index: 55;
+  position: fixed; top: calc(42px + var(--safe-t)); left: 0; right: 0; z-index: 55;
   margin: 0; padding: 5px 10px; border-radius: 0; background: rgba(255,253,248,.95);
   border-bottom: 1px solid var(--line); flex-wrap: nowrap; overflow-x: auto;
 }
-body.board-max .stage.jump-stage { padding-top: calc(82px + var(--safe-t)); }
+body.board-max .stage.jump-stage { padding-top: calc(80px + var(--safe-t)); }
 body.board-max .stage.jump-stage .board-host {
-  width: min(calc(100vw - 34px), calc(100dvh - 185px), 1400px);
+  width: min(calc(100vw - 18px), calc(100dvh - 144px - var(--safe-t) - var(--safe-b)), 1400px);
 }
-@media (max-height: 520px) and (orientation: landscape) {
-  body.board-max .stage { padding: calc(44px + var(--safe-t)) 8px calc(46px + var(--safe-b)); }
-  body.board-max .board-host,
-  body.board-max .board-host.xiangqi-board {
-    width: min(calc(100vw - 34px), calc(100dvh - 116px), 1400px);
+/* 手机横屏：操作条改为右侧竖排悬浮，棋盘占满高度，不再被底部栏挤压 */
+@media (max-height: 560px) and (orientation: landscape) {
+  body.board-max .topbar { height: calc(36px + var(--safe-t)); padding-left: 6px; padding-right: 6px; }
+  body.board-max .brand .seal { width: 24px; height: 24px; font-size: 14px; border-radius: 6px; }
+  body.board-max .stage { padding: calc(38px + var(--safe-t)) 6px 4px; }
+  body.board-max .stage-bottom {
+    left: auto; right: 6px; top: 50%; bottom: auto; transform: translateY(-50%);
+    padding: 5px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(255,253,248,.94); box-shadow: var(--shadow-sm);
   }
-  body.board-max .board-host.xiangqi-board { width: min(calc(100vw - 34px), calc((100dvh - 116px) * 48 / 53), 1268px); }
-  body.board-max .stage.jump-stage .board-host { width: min(calc(100vw - 34px), calc(100dvh - 160px), 1400px); }
+  body.board-max .action-bar { flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+  body.board-max .action-bar .btn { min-height: 30px; padding: 4px 8px; font-size: 11px; }
+  body.board-max .board-shell { padding: 3px; }
+  body.board-max .board-host {
+    width: min(calc(100vw - 88px), calc(100dvh - 52px - var(--safe-t) - var(--safe-b)), 1400px);
+  }
+  body.board-max .board-host.xiangqi-board {
+    width: min(calc(100vw - 88px), calc((100dvh - 52px - var(--safe-t) - var(--safe-b)) * 231 / 256), 1400px);
+  }
+  body.board-max .player-roster { top: calc(36px + var(--safe-t)); padding: 3px 8px; }
+  body.board-max .stage.jump-stage { padding-top: calc(66px + var(--safe-t)); }
+  body.board-max .stage.jump-stage .board-host {
+    width: min(calc(100vw - 88px), calc(100dvh - 88px - var(--safe-t) - var(--safe-b)), 1400px);
+  }
+  body.board-max .toast { bottom: 12px; }
 }
 
 /* ── 版本徽标、在线棋友与邀请弹窗 ── */
@@ -491,7 +524,10 @@ body.board-max .stage.jump-stage .board-host {
   border: 1px solid rgba(184, 68, 52, .24); border-radius: 999px;
 }
 .ver-badge.update { color: #fff; background: var(--red); border-color: var(--red); cursor: pointer; }
-.brand h1 { display: flex; align-items: baseline; flex-wrap: wrap; }
+.brand h1 { display: flex; align-items: center; flex-wrap: nowrap; }
+.brand-name { display: inline-block; }
+.sound-toggle { width: 100%; }
+.sound-toggle.active { background: var(--green-soft); border-color: #b9d8c9; color: var(--green); font-weight: 600; }
 .online-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 210px; overflow-y: auto; }
 .online-empty { color: var(--ink-soft); font-size: 12px; padding: 10px 4px; text-align: center; }
 .online-item {

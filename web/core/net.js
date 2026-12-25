@@ -207,10 +207,17 @@
         this.scheduleDiscover();
         return null;
       }
-      /* 内置大厅模式：重新选举（会主动向同网段广播探测，约 1~2 秒内收敛） */
+      /* 内置大厅模式：重新选举（会主动向同网段广播探测，约 1~2 秒内收敛）。
+       * 若首次只选到「本机」，说明附近设备缓存可能还没刷新（电脑棋社每秒广播、手机 1.5 秒探测），
+       * 稍等片刻再强制重选两次，避免明明有电脑棋社却提示只有本机。 */
       Platform.resetLobbyHost();
       this.emitStatus('discovering');
-      const host = await this.pollLobby(true);
+      let host = await this.pollLobby(true);
+      for (let i = 0; i < 2 && host && host.isSelf; i++) {
+        await new Promise(r => setTimeout(r, 450));
+        Platform.resetLobbyHost();
+        host = await this.pollLobby(true);
+      }
       return host ? Platform.getServerConfig() : null;
     }
     send(obj) {

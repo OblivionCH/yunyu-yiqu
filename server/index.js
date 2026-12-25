@@ -421,40 +421,76 @@ const heartbeat = setInterval(() => {
 }, HEARTBEAT_MS);
 wss.on('connection', ws => { ws._clientAlive = true; ws.on('pong', () => { ws._clientAlive = true; }); });
 
-/* 局域网自动发现：APK 向 UDP DISCOVERY_PORT 广播探测包，本服务回告 WebSocket 端口与设备名
- * 这样同一 Wi-Fi 下的手机/平板无需手动填写服务器地址 */
+/* 局域网自动发现：
+ * 1) APK 内置大厅会周期广播探测包（YUNYU_YIQU_DISCOVER），本服务收到后回告自身大厅信息（兼容旧版扫描）；
+ * 2) 本服务同时也每 1 秒主动广播一次 announce——即使 Windows 防火墙拦住了发往本机的入站 UDP 探测
+ *    包，同一 Wi-Fi 下的手机也能凭广播发现「电脑棋社」，进而自动连接并把电脑上的玩家显示在在线列表里。
+ * announce 带 embedded:false / desktop:true / deviceId:''，供客户端选举逻辑识别为电脑大厅。 */
 let discoverySocket = null;
+let discoveryTimer = null;
+const DISCOVERY_INTERVAL_MS = 1000;
+
+function discoveryPayload() {
+  return {
+    app: 'yunyu-yiqu',
+    protocol: PROTOCOL_VERSION,
+    port: PORT,
+    wsPath: '/ws',
+    name: os.hostname(),
+    addresses: lanAddresses().map(a => a.address),
+    deviceId: '',
+    embedded: false,
+    desktop: true
+  };
+}
+function discoveryBroadcastTargets() {
+  const targets = new Set(['255.255.255.255']);
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const item of list || []) {
+      if (!item || item.family !== 'IPv4' || item.internal || !item.netmask) continue;
+      const ip = String(item.address).split('.').map(Number);
+      const mask = String(item.netmask).split('.').map(Number);
+      if (ip.length !== 4 || mask.length !== 4) continue;
+      targets.add(ip.map((v, i) => (v & (~mask[i] & 255)) & 255).join('.'));
+    }
+  }
+  return [...targets];
+}
+function broadcastAnnounce() {
+  if (!discoverySocket) return;
+  const buf = Buffer.from(JSON.stringify(discoveryPayload()));
+  for (const target of discoveryBroadcastTargets()) {
+    try { discoverySocket.send(buf, 0, buf.length, DISCOVERY_PORT, target); } catch (_) {}
+  }
+}
 function startDiscovery() {
   if (discoverySocket) return;
   try {
     discoverySocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
     discoverySocket.on('error', err => {
       console.error('[yunyu-yiqu] 发现服务异常:', err.message);
+      if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
       try { discoverySocket.close(); } catch (_) {}
       discoverySocket = null;
     });
     discoverySocket.on('message', (msg, rinfo) => {
       const text = msg.toString('utf8').trim();
       if (text !== DISCOVERY_MAGIC) return;
-      const reply = Buffer.from(JSON.stringify({
-        app: 'yunyu-yiqu',
-        protocol: PROTOCOL_VERSION,
-        port: PORT,
-        wsPath: '/ws',
-        name: os.hostname(),
-        addresses: lanAddresses().map(a => a.address)
-      }));
+      const reply = Buffer.from(JSON.stringify(discoveryPayload()));
       try { discoverySocket.send(reply, 0, reply.length, rinfo.port, rinfo.address); } catch (_) {}
     });
     discoverySocket.bind(DISCOVERY_PORT, () => {
       try { discoverySocket.setBroadcast(true); } catch (_) {}
-      console.log(`[yunyu-yiqu] 局域网自动发现已开启（UDP ${DISCOVERY_PORT}）`);
+      console.log(`[yunyu-yiqu] 局域网自动发现已开启（UDP ${DISCOVERY_PORT}，主动广播间隔 ${DISCOVERY_INTERVAL_MS}ms）`);
+      broadcastAnnounce();
+      if (!discoveryTimer) discoveryTimer = setInterval(broadcastAnnounce, DISCOVERY_INTERVAL_MS);
     });
   } catch (e) {
     console.error('[yunyu-yiqu] 无法启动发现服务:', e.message);
   }
 }
 function stopDiscovery() {
+  if (discoveryTimer) { clearInterval(discoveryTimer); discoveryTimer = null; }
   if (discoverySocket) { try { discoverySocket.close(); } catch (_) {} discoverySocket = null; }
 }
 

@@ -278,7 +278,7 @@
     const canvas = document.createElement('canvas');
     container.appendChild(canvas);
     const ctx = canvas.getContext('2d');
-    const PAD_R = 0.8; // 边距 = 0.8 个格距；宽高比 (8+1.6):(9+1.6) = 48:53
+    const PAD_R = 0.62; // 边距 = 0.62 个格距（更贴边、棋子更大）；宽高比 (8+1.24):(9+1.24) = 231:256
     let cell = 40, canvasW = 500, canvasH = 550;
     const pad = () => cell * PAD_R;
     // 联机执黑时上下翻转棋盘，使本方（下棋方）始终在下方、向上行棋
@@ -361,8 +361,8 @@
         ctx.moveTo(gx(hint.tx), gy(hint.ty) - cell * .47);
         ctx.arc(gx(hint.tx), gy(hint.ty), cell * .47, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
-      // 棋子
-      const r = cell * 0.45;
+      // 棋子（直径 ≈ 0.94 格距，相邻棋子几乎相切；字径约为棋子直径的 2/3）
+      const r = cell * 0.47;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const piece = board[y][x];
         if (!piece) continue;
@@ -373,12 +373,12 @@
         const g = ctx.createRadialGradient(cx - r * .3, cy - r * .35, r * .1, cx, cy, r);
         g.addColorStop(0, '#fffdf6'); g.addColorStop(.75, '#efe1c4'); g.addColorStop(1, '#cfb68d');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-        ctx.strokeStyle = red ? '#b84434' : '#2c3530'; ctx.lineWidth = Math.max(1.2, cell * 0.028);
-        ctx.beginPath(); ctx.arc(cx, cy, r * .88, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = red ? '#b84434' : '#2c3530'; ctx.lineWidth = Math.max(1.2, cell * 0.03);
+        ctx.beginPath(); ctx.arc(cx, cy, r * .86, 0, Math.PI * 2); ctx.stroke();
         ctx.fillStyle = red ? '#b84434' : '#25302b';
-        ctx.font = `bold ${Math.max(11, r * 1.05)}px "Songti SC","STSong","SimSun",serif`;
+        ctx.font = `bold ${Math.max(12, r * 1.36)}px "Songti SC","STSong","SimSun",serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(NAME[piece], cx, cy + r * .04);
+        ctx.fillText(NAME[piece], cx, cy + r * .05);
       }
     }
 

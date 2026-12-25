@@ -10,11 +10,36 @@
     return;
   }
 
+  /* 昵称库：首次进入自动随机起名并记住，用户可在「联机」面板修改或点「随机」换一个 */
+  const NAME_POOL = [
+    '松间客', '烂柯人', '观棋不语', '落子无悔', '手谈', '坐隐', '忘忧', '清乐',
+    '青岚', '听雨', '云舟', '一苇', '竹影', '石桥', '寒山', '拾光',
+    '长风', '明月', '清和', '子期', '空山', '新雨', '云深', '白露',
+    '青瓷', '木野', '南柯', '扶摇', '北冥', '行舟', '望舒', '照野',
+    '疏影', '暗香', '归雁', '平沙', '落霞', '秋水', '长天', '山色',
+    '溪声', '松风', '竹露', '荷香', '梅影', '琴心', '杏花', '烟雨',
+    '小桥', '流水', '古渡', '斜阳', '远帆', '渔火', '客船', '江枫',
+    '夜泊', '听涛', '问竹', '寻梅', '踏雪', '煮茶', '焚香', '玄素',
+    '方圆', '九宫', '楚河', '汉界', '弈秋', '野鹤', '东坡', '云岫'
+  ];
+  const OLD_DEFAULT_NAME = '棋友';
+  function randomPlayerName(except) {
+    let name = NAME_POOL[0];
+    for (let i = 0; i < 20; i++) {
+      name = NAME_POOL[Math.floor(Math.random() * NAME_POOL.length)];
+      if (name !== except) break;
+    }
+    return name;
+  }
+  const savedName = String(Platform.store.get('yiqi_name') || '').trim();
+  const initialName = (savedName && savedName !== OLD_DEFAULT_NAME) ? savedName.slice(0, 12) : randomPlayerName();
+  Platform.store.set('yiqi_name', initialName);
+
   const state = {
     gameKey: GameRegistry.list()[0].id,
     difficulty: Number(Platform.store.get('yiqi_diff', '1')) || 1,
     mode: 'ai', goSize: 9, playerCount: 2, jumpRule: 'seesaw',
-    name: Platform.store.get('yiqi_name') || '棋友',
+    name: initialName,
     room: null, seat: null, peerName: '', peerOnline: false, seats: [],
     started: false, game: null, pendingPuzzle: null,
     onlineUsers: [], outgoingInvite: null, incomingInvite: null
@@ -434,15 +459,24 @@
   }));
 
   /* ── 操作按钮 ── */
-  $('btn-sound').textContent = Sound.enabled ? '♪' : '♪̸';
+  function renderSoundToggle() {
+    const btn = $('btn-sound');
+    if (!btn) return;
+    btn.textContent = Sound.enabled ? '♪ 音效：开' : '♪ 音效：关（已静音）';
+    btn.classList.toggle('active', !!Sound.enabled);
+    btn.setAttribute('aria-pressed', Sound.enabled ? 'true' : 'false');
+  }
+  renderSoundToggle();
   $('btn-sound').addEventListener('click', () => {
-    $('btn-sound').textContent = Sound.toggle() ? '♪' : '♪̸';
+    Sound.toggle();
+    renderSoundToggle();
+    toast(Sound.enabled ? '音效已开启' : '音效已关闭');
   });
   let maxMode = false, nativeFs = false, userMax = false, autoMax = false;
   function setMaximized(on, syncFullscreen = true) {
     maxMode = on;
     document.body.classList.toggle('board-max', on);
-    $('btn-max').title = on ? '恢复正常布局（Esc 退出）' : '棋盘最大化（Esc 退出）';
+    $('btn-max').title = on ? '退出放大（Esc）' : '放大棋盘（Esc）';
     window.dispatchEvent(new Event('resize'));
     if (syncFullscreen) {
       if (on) {
@@ -546,11 +580,23 @@
   });
   $('input-name').value = state.name;
   function ensureName() {
-    state.name = ($('input-name').value.trim().slice(0, 12)) || '棋友';
+    const typed = $('input-name').value.trim().slice(0, 12);
+    state.name = typed || randomPlayerName(state.name);
+    if (!typed) $('input-name').value = state.name;
     Platform.store.set('yiqi_name', state.name);
     return state.name;
   }
   $('input-name').addEventListener('change', () => { ensureName(); Net.send({ type: 'hello', name: state.name }); });
+  $('btn-name-random').addEventListener('click', () => {
+    $('input-name').value = randomPlayerName(state.name);
+    ensureName();
+    Net.send({ type: 'hello', name: state.name });
+    if (state.game && state.mode === 'online' && state.game.setNames && state.seats) {
+      state.seats[state.seat] = state.name;
+      state.game.setNames(state.seats);
+    }
+    toast('昵称已更换为「' + state.name + '」');
+  });
 
   /* ── 在线棋友与邀请 ── */
   function renderOnlineList() {
@@ -665,11 +711,16 @@
 
   function netStatusLabel(status, connected) {
     if (connected || status === 'online') return '联机在线';
-    if (status === 'discovering') return '正在寻找附近棋友…';
-    if (status === 'connecting') return '正在连接大厅…';
-    if (status === 'unconfigured') return '未发现可联机设备';
-    return '服务重连中';
+    if (status === 'discovering') return '寻找棋友';
+    if (status === 'connecting') return '连接大厅';
+    if (status === 'unconfigured') return '未发现设备';
+    return '重连中';
   }
+  /* 顶栏状态胶囊：点击打开「联机」面板；放大态下先退出放大再打开 */
+  $('net-chip').addEventListener('click', () => {
+    if (maxMode) { userMax = true; autoMax = false; setMaximized(false, false); }
+    openDrawer('room');
+  });
   /* 大厅主机切换（旧主机离开/被更强候选替代）：若正在房间里，回到可重新邀请的状态 */
   Net.onHostChange(() => {
     const wasInRoom = !!state.room;
@@ -690,6 +741,7 @@
   /* ── 网络消息 ── */
   Net.onStatus(status => {
     $('net-label').textContent = netStatusLabel(status, Net.connected);
+    $('net-chip').title = '联机状态：' + netStatusLabel(status, Net.connected) + ' · 点击查看在线棋友';
     $('net-chip').className = 'net-chip ' + (status === 'online' ? 'online' : 'offline');
     if (status === 'online') {
       ensureName();
