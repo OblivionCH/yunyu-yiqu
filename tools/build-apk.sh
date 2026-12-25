@@ -21,6 +21,8 @@ if ! command -v java >/dev/null 2>&1; then echo "缺少 JDK 21：请先运行工
 cd "$ROOT"
 npx cap sync android
 cd "$ROOT/android"
+chmod +x gradlew 2>/dev/null || true
+chmod +x "$ROOT/tools/build-apk.sh" 2>/dev/null || true
 mkdir -p "$ROOT/dist"
 if [ "$MODE" = "release" ] && [ -f "$ROOT/.tools/yiqi-release.jks" ]; then
   ./gradlew assembleRelease
