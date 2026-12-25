@@ -1,0 +1,16 @@
+{
+  "name": "yunyu-yiqi-server",
+  "version": "1.0.0",
+  "description": "云屿弈趣 局域网/公网 WebSocket 房间中继服务",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node ../tools/test-relay.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

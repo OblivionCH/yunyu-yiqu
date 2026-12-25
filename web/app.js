@@ -1,0 +1,720 @@
+/* 云屿弈趣 — 应用壳（由 GameRegistry 驱动，不含任何具体游戏逻辑） */
+(async function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  await loadGameModules();
+  if (!GameRegistry.list().length) {
+    document.body.innerHTML = '<p style="padding:40px;text-align:center">游戏模块加载失败</p>';
+    return;
+  }
+
+  const state = {
+    gameKey: GameRegistry.list()[0].id,
+    difficulty: Number(Platform.store.get('yiqi_diff', '1')) || 1,
+    mode: 'ai', goSize: 9, playerCount: 2, jumpRule: 'seesaw',
+    name: Platform.store.get('yiqi_name') || '棋友',
+    room: null, seat: null, peerName: '', peerOnline: false, seats: [],
+    started: false, game: null, pendingPuzzle: null
+  };
+  let toastTimer = null;
+  const meta = () => GameRegistry.get(state.gameKey);
+  const gameTitle = () => state.gameKey === 'go' ? `围棋（${state.goSize} 路）` : meta().title;
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+  }
+  function placeholder(title, sub, icon) {
+    const host = $('board-host');
+    host.classList.remove('sudoku-board', 'xiangqi-board');
+    host.innerHTML = `<div class="board-placeholder"><div class="ph-icon">${icon || '弈'}</div><h3>${title}</h3><p>${sub}</p></div>`;
+  }
+  function destroyGame() {
+    if (state.game) { state.game.destroy(); state.game = null; }
+    $('board-host').innerHTML = '';
+  }
+  function refreshActions() {
+    const wait = state.mode === 'online' && !state.started;
+    const online = state.mode === 'online';
+    $('btn-undo').disabled = wait || online;
+    $('btn-hint').disabled = wait || online;
+    $('btn-resign').disabled = wait || !state.started;
+    $('btn-restart').disabled = wait;
+    $('btn-pass').disabled = wait || !(state.game && state.game.canInteract());
+    $('btn-finish').disabled = wait;
+  }
+
+  function startGame(extra) {
+    destroyGame();
+    state.started = true;
+    const key = state.gameKey, m = meta(), host = $('board-host');
+    host.classList.toggle('sudoku-board', key === 'sudoku');
+    host.classList.toggle('xiangqi-board', key === 'xiangqi');
+    document.querySelector('.stage').classList.toggle('jump-stage', key === 'jump');
+    const cfg = {
+      container: host,
+      mode: state.mode,
+      seat: state.seat === null ? 0 : state.seat,
+      difficulty: state.difficulty,
+      size: state.goSize,
+      playerCount: state.playerCount,
+      jumpRule: state.jumpRule,
+      names: state.mode === 'online' ? state.seats : null,
+      puzzle: (extra && extra.puzzle) || state.pendingPuzzle || null,
+      onMove: (move, info) => {
+        addMoveChip(info);
+        if (state.mode === 'online' && state.room && state.peerOnline) {
+          Net.send({ type: 'relay', payload: { kind: 'move', move, notation: info.notation, side: info.side } });
+        }
+      },
+      onState: updateState,
+      onOver: showResult
+    };
+    state.pendingPuzzle = null;
+    updateChrome();
+    state.game = m.create(cfg);
+    if (!state.game) toast('游戏模块加载失败');
+    $('result-overlay').hidden = true;
+    if (state.game && state.game.getState) updateState(state.game.getState());
+  }
+
+  function chipClass(side) {
+    if (state.gameKey === 'xiangqi') return side === 0 ? 'red' : 'black';
+    if (state.gameKey === 'sudoku') return 'blue';
+    return side === 0 ? 'black' : 'white';
+  }
+  function addMoveChip(info) {
+    const list = $('move-list');
+    const empty = list.querySelector('.empty');
+    if (empty) empty.remove();
+    const chip = document.createElement('span');
+    chip.className = 'move-chip ' + chipClass(info.side);
+    if (state.gameKey === 'jump' && state.game) {
+      const p = state.game.getState().players[info.side];
+      if (p) chip.style.borderLeftColor = p.color;
+    }
+    chip.textContent = info.notation;
+    list.appendChild(chip);
+    $('move-count').textContent = list.children.length + ' 手';
+    list.scrollTop = list.scrollHeight;
+  }
+  function renderMovesFrom(items) {
+    clearMoves();
+    for (const text of items || []) {
+      const list = $('move-list');
+      const empty = list.querySelector('.empty');
+      if (empty) empty.remove();
+      const chip = document.createElement('span');
+      chip.className = 'move-chip';
+      chip.textContent = text;
+      list.appendChild(chip);
+    }
+    $('move-count').textContent = (items ? items.length : 0) + ' 手';
+  }
+  function clearMoves() {
+    $('move-list').innerHTML = '<span class="empty">尚未落子</span>';
+    $('move-count').textContent = '0 手';
+  }
+
+  function updateState(info) {
+    const m = meta();
+    const waiting = state.mode === 'online' && !state.peerOnline;
+    const isAI = state.mode === 'ai';
+    let topName, bottomName, topMeta, bottomMeta, topTurn = '等待', bottomTurn = '等待';
+
+    if (state.gameKey === 'jump') {
+      const roster = $('player-roster');
+      if (!info.players || !info.players.length) { roster.hidden = true; refreshActions(); return; }
+      roster.hidden = false;
+      roster.innerHTML = info.players.map(p => {
+        const cls = 'roster-chip' + (p.current ? ' current' : '') + (p.active ? '' : ' out');
+        const who = p.name + (isAI && p.seat !== 0 ? ' · AI' : '');
+        return `<div class="${cls}"><i class="swatch" style="background:${p.color}"></i><b>${p.sideName}</b><span>${esc(who)}</span><small>${p.done}/10</small></div>`;
+      }).join('');
+      const cur = info.players[info.turn];
+      $('banner-text').textContent = state.mode === 'online'
+        ? `房间 ${state.room || '----'} · ${state.playerCount} 人同场跳棋`
+        : (info.over ? '对局结束' : (cur ? `轮到 ${cur.sideName}（${cur.name}）行棋` : '跳棋'));
+      refreshActions();
+      return;
+    }
+    $('player-roster').hidden = true;
+
+    if (state.gameKey === 'sudoku') {
+      const p = info.extra || {};
+      const rivalP = isAI ? p.aiProgress : p.rivalProgress;
+      topName = isAI ? '棋社陪练' : (state.peerName || '对手');
+      bottomName = state.mode === 'online' ? state.name : '你';
+      topMeta = `已推进 ${rivalP || 0} / 81 格 · 同题竞速`;
+      bottomMeta = `已填 ${p.filled || 0} / 81 格 · 提示 ${p.hints || 0} 次`;
+      topTurn = info.over ? '已结束' : '竞速中';
+      bottomTurn = info.over ? '已结束' : '你来填数';
+    } else {
+      const sideIdx = isAI ? 1 : (state.mode === 'local' ? 1 : (state.seat === 0 ? 1 : 0));
+      const mySide = isAI ? 0 : (state.mode === 'local' ? 0 : (state.seat === 0 ? 0 : 1));
+      topName = isAI ? '电脑棋手 · ' + m.difficultyLabels[state.difficulty - 1]
+        : (state.mode === 'local' ? '后手玩家' : (state.peerName || '等待对手'));
+      bottomName = state.mode === 'online' ? state.name : (state.mode === 'local' ? '先手玩家' : '你');
+      topMeta = `执${m.sides[sideIdx]} · ${gameTitle()}`;
+      bottomMeta = `执${m.sides[mySide]} · ${gameTitle()}`;
+      if (info.over) { topTurn = '对局结束'; bottomTurn = '对局结束'; }
+      else {
+        topTurn = info.turn === sideIdx ? (isAI ? '思考中…' : '轮到对手') : '等待';
+        bottomTurn = info.turn === mySide ? '轮到你' : '等待';
+      }
+    }
+    if (waiting) { topTurn = '等待中'; bottomTurn = '等待中'; }
+    $('top-name').textContent = topName;
+    $('bottom-name').textContent = bottomName;
+    $('top-meta').textContent = topMeta;
+    $('bottom-meta').textContent = bottomMeta;
+    $('top-turn').textContent = topTurn;
+    $('bottom-turn').textContent = bottomTurn;
+    $('top-turn').classList.toggle('active', topTurn.includes('轮到') || topTurn.includes('思考') || topTurn === '竞速中');
+    $('bottom-turn').classList.toggle('active', bottomTurn.includes('轮到你') || bottomTurn === '你来填数');
+
+    const a = $('top-avatar'), b = $('bottom-avatar');
+    if (state.gameKey === 'xiangqi') {
+      const bottomRed = state.mode !== 'online' || state.seat === 0;
+      a.textContent = bottomRed ? '黑' : '红';
+      b.textContent = bottomRed ? '红' : '黑';
+      a.classList.toggle('dark', bottomRed);
+      b.classList.toggle('dark', !bottomRed);
+    } else if (state.gameKey === 'sudoku') {
+      a.textContent = '竞'; b.textContent = '数'; a.classList.remove('dark'); b.classList.add('dark');
+    } else {
+      const topBlack = isAI ? true : (state.mode === 'local' ? false : (state.seat === 0 ? false : true));
+      a.textContent = topBlack ? '黑' : '白';
+      b.textContent = topBlack ? '白' : '黑';
+      a.classList.toggle('dark', topBlack);
+      b.classList.toggle('dark', !topBlack);
+    }
+    refreshActions();
+  }
+
+  /* ── 注册中心驱动的界面渲染 ── */
+  function renderGameNav() {
+    $('game-nav').innerHTML = GameRegistry.list().map(g => `
+      <button class="game-card${g.id === state.gameKey ? ' active' : ''}" data-game="${esc(g.id)}" title="${esc(g.title)}">
+        <span class="game-icon">${esc(g.icon)}</span>
+        <span class="game-info"><strong>${esc(g.title)}</strong><small>${esc(g.subtitle)}</small></span>
+        <span class="game-arrow">›</span>
+      </button>`).join('');
+    $('game-nav').querySelectorAll('.game-card').forEach(btn => {
+      btn.addEventListener('click', () => selectGame(btn.dataset.game));
+    });
+  }
+  function selectGame(id) {
+    if (state.gameKey === id || !GameRegistry.get(id)) return;
+    if (state.mode === 'online' && state.room) {
+      Net.send({ type: 'leave' });
+      Object.assign(state, { room: null, seat: null, peerName: '', peerOnline: false, started: false });
+      updateRoomUI();
+      toast('已退出房间，切换游戏');
+    }
+    state.gameKey = id;
+    clearMoves();
+    if (state.mode === 'online') {
+      state.started = false;
+      placeholder(state.gameKey === 'jump' ? '联机多人跳棋' : '联机对弈',
+        state.gameKey === 'jump' ? `创建 ${state.playerCount} 人房间或输入房间号`
+          : '创建房间或输入好友的房间号，开始联机' + meta().title, '邀');
+      updateState({ turn: 0, over: null, players: [], history: [] });
+      updateChrome();
+    } else startGame();
+  }
+
+  function renderParams() {
+    const m = meta(), host = $('params-host');
+    host.innerHTML = m.params.map(p => {
+      const cols = p.options.length > 3 ? ' cols-5' : (p.options.length === 2 ? ' cols-2' : '');
+      return `<div class="panel">
+        <div class="panel-title"><span>${esc(p.title)}</span><small>${esc(p.en || '')}</small></div>
+        <div class="opt-grid${cols}" data-param="${esc(p.key)}">
+          ${p.options.map(o => `<button class="opt-btn${String(state[p.key]) === String(o.value) ? ' active' : ''}" data-value="${esc(o.value)}"><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}</button>`).join('')}
+        </div>
+        <p class="size-tip" data-tip="${esc(p.key)}">${esc(typeof p.tip === 'function' ? p.tip(state) : (p.tip || ''))}</p>
+      </div>`;
+    }).join('');
+    host.querySelectorAll('.opt-grid').forEach(grid => {
+      grid.querySelectorAll('.opt-btn').forEach(btn => {
+        btn.addEventListener('click', () => changeParam(grid.dataset.param, btn.dataset.value));
+      });
+    });
+  }
+  function changeParam(key, raw) {
+    const p = meta().params.find(x => x.key === key);
+    if (!p) return;
+    let value = raw;
+    if (p.options[0] && typeof p.options[0].value === 'number') value = Number(raw);
+    if (String(state[key]) === String(value)) return;
+
+    if (state.mode === 'online' && state.room) {
+      if (state.seat !== 0) return toast('对局设置由房主设定');
+      if (p.syncKind === 'count' && state.peerOnline) return toast('请先退出房间，再选择人数重新创建');
+      state[key] = value;
+      if (p.syncKind === 'size') {
+        Net.send({ type: 'relay', payload: { kind: 'size', size: value, difficulty: state.difficulty } });
+        resetLocalForOnline();
+        toast(`棋盘切换为 ${value} 路，双方重新开局`);
+      } else if (p.syncKind === 'rule') {
+        Net.send({ type: 'relay', payload: { kind: 'rule', jumpRule: value, playerCount: state.playerCount, difficulty: state.difficulty } });
+        resetLocalForOnline();
+        toast(`跳法切换为「${value === 'seesaw' ? '对称空跳' : '传统单跳'}」，双方重新开局`);
+      } else {
+        updateChrome();
+        toast(`${p.title}：${value} 人`);
+      }
+      updateRoomUI();
+      return;
+    }
+    state[key] = value;
+    if (state.started) { clearMoves(); startGame(); }
+    else updateChrome();
+    toast(`${p.title}：${(p.options.find(o => String(o.value) === String(value)) || {}).label || value}`);
+  }
+
+  function showResult(res) {
+    $('result-emblem').textContent = res.winner === -1 ? '和' : '胜';
+    $('result-title').textContent = res.winner === -1 ? '握手言和' : '对局结束';
+    $('result-detail').textContent = (res.text || '') + (res.reason ? ' · ' + res.reason : '');
+    $('result-overlay').hidden = false;
+    refreshActions();
+  }
+
+  function updateChrome() {
+    const key = state.gameKey, m = meta();
+    renderGameNav();
+    renderParams();
+    document.querySelectorAll('.diff-btn').forEach(el => el.classList.toggle('active', Number(el.dataset.diff) === state.difficulty));
+    m.difficultyLabels.forEach((t, i) => { $('diff-label-' + (i + 1)).textContent = t; });
+    $('diff-desc').textContent = m.difficultyDesc[state.difficulty - 1] || '';
+    document.querySelector('.stage').classList.toggle('jump-stage', key === 'jump');
+    $('player-roster').hidden = key !== 'jump';
+    $('btn-pass').hidden = key !== 'go';
+    $('btn-finish').hidden = key !== 'go';
+    $('rules-box').innerHTML = typeof m.rules === 'function' ? m.rules(state) : m.rules;
+    document.querySelectorAll('.mode-btn').forEach(el => el.classList.toggle('active', el.dataset.mode === state.mode));
+    $('banner-text').textContent = state.mode === 'online'
+      ? (state.room ? (key === 'jump' ? `房间 ${state.room} · ${state.playerCount} 人跳棋` : `房间 ${state.room} · 邀友对弈`)
+        : '创建房间，与好友实时对弈')
+      : (state.mode === 'local' ? (key === 'jump' ? `${state.playerCount} 人同屏轮流 · 跳棋` : '同屏轮流 · 面对面手谈')
+        : `与「${m.difficultyLabels[state.difficulty - 1]}」电脑棋手对弈`);
+    const status = Net.connected ? 'online' : (Platform.getServerConfig() ? 'offline' : 'offline');
+    $('net-label').textContent = Net.connected ? '联机在线' : (Platform.isNative && !Platform.getServerConfig() ? '未配置服务器' : '服务重连中');
+    $('net-chip').className = 'net-chip ' + status;
+    const cfg = Platform.getServerConfig();
+    $('server-tip').textContent = cfg
+      ? '当前服务器：' + (cfg.secure ? 'https://' : 'http://') + cfg.host + (Platform.isNative ? '' : '（Web 端可由 ?server= 覆盖）')
+      : '未配置服务器，单机游戏可正常使用；联机请填写局域网 IP 或公网域名。';
+    $('lan-hint').innerHTML = cfg
+      ? '好友打开：<b>' + esc(Net.lanUrl()) + '</b>'
+      : '请先配置联机服务器地址';
+    $('lan-hint-2').innerHTML = $('lan-hint').innerHTML;
+    refreshActions();
+  }
+
+  function updateRoomUI() {
+    const inRoom = !!state.room;
+    $('room-idle').hidden = inRoom;
+    $('room-active').hidden = !inRoom;
+    const badge = $('room-badge');
+    if (!inRoom) { badge.textContent = '未开启'; badge.className = 'badge'; updateChrome(); return; }
+    $('room-code').textContent = state.room;
+    const status = $('room-status');
+    if (state.peerOnline) {
+      badge.textContent = '对弈中'; badge.className = 'badge live';
+      const joined = (state.seats || []).filter(Boolean);
+      status.textContent = state.playerCount > 2 || state.gameKey === 'jump'
+        ? `已入席 ${joined.length}/${state.playerCount} 人 · ${joined.join('、')}`
+        : '对手：' + (state.peerName || '棋友') + ' · 实时同步';
+      status.classList.add('live');
+    } else {
+      badge.textContent = '等待中'; badge.className = 'badge wait';
+      status.textContent = state.playerCount > 2 ? `等待棋友加入（${state.playerCount} 人房）…` : '等待对手加入房间…';
+      status.classList.remove('live');
+    }
+    updateChrome();
+  }
+
+  /* ── 抽屉 ── */
+  const compactMQ = matchMedia('(max-width: 1100px)');
+  let activeTab = 'play';
+  function applyDrawerTabs() {
+    const compact = compactMQ.matches;
+    document.querySelectorAll('.drawer-section').forEach(sec => {
+      sec.hidden = compact && sec.dataset.panel !== activeTab;
+    });
+    document.querySelectorAll('.drawer-tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
+  }
+  function openDrawer(tab) {
+    if (tab) activeTab = tab;
+    applyDrawerTabs();
+    $('drawer').classList.add('open');
+    if (compactMQ.matches) $('drawer-backdrop').hidden = false;
+  }
+  function closeDrawer() {
+    $('drawer').classList.remove('open');
+    $('drawer-backdrop').hidden = true;
+  }
+  compactMQ.addEventListener('change', () => { if (!compactMQ.matches) closeDrawer(); applyDrawerTabs(); });
+  $('btn-drawer').addEventListener('click', () => $('drawer').classList.contains('open') ? closeDrawer() : openDrawer());
+  $('btn-drawer-close').addEventListener('click', closeDrawer);
+  $('drawer-backdrop').addEventListener('click', closeDrawer);
+  $('drawer-tabs').addEventListener('click', e => {
+    const b = e.target.closest('button[data-tab]');
+    if (b) { activeTab = b.dataset.tab; applyDrawerTabs(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (maxMode) { userMax = true; autoMax = false; setMaximized(false); }
+      else closeDrawer();
+    }
+  });
+
+  /* ── 难度 / 模式 ── */
+  document.querySelectorAll('.diff-btn').forEach(btn => btn.addEventListener('click', () => {
+    const d = Number(btn.dataset.diff);
+    if (d === state.difficulty) return;
+    state.difficulty = d;
+    Platform.store.set('yiqi_diff', d);
+    if (state.mode === 'online' && state.peerOnline) {
+      Net.send({ type: 'relay', payload: { kind: 'settings', difficulty: d, goSize: state.goSize,
+        playerCount: state.playerCount, jumpRule: state.jumpRule } });
+      resetLocalForOnline();
+      toast('难度同步为「' + meta().difficultyLabels[d - 1] + '」，双方重新开局');
+    } else {
+      if (state.game) state.game.setDifficulty(d);
+      if (state.started) { clearMoves(); startGame(); }
+      else updateChrome();
+      toast('难度：' + meta().difficultyLabels[d - 1]);
+    }
+  }));
+
+  document.querySelectorAll('.mode-btn').forEach(btn => btn.addEventListener('click', () => {
+    const mode = btn.dataset.mode;
+    if (mode === state.mode) return;
+    if (state.room) { Net.send({ type: 'leave' }); Object.assign(state, { room: null, seat: null, peerOnline: false, peerName: '' }); }
+    state.mode = mode;
+    state.started = false;
+    clearMoves();
+    updateRoomUI();
+    if (mode === 'online') {
+      placeholder(state.gameKey === 'jump' ? '联机多人跳棋' : '联机对弈',
+        state.gameKey === 'jump' ? '点「联机」创建多人房间，邀请棋友同场跳棋'
+          : '点「联机」创建房间，再把房间号或邀请链接发给棋友', '邀');
+      updateState({ turn: 0, over: null, players: [], history: [] });
+      updateChrome();
+      if (compactMQ.matches) openDrawer('room');
+    } else startGame();
+  }));
+
+  /* ── 操作按钮 ── */
+  $('btn-sound').textContent = Sound.enabled ? '♪' : '♪̸';
+  $('btn-sound').addEventListener('click', () => {
+    $('btn-sound').textContent = Sound.toggle() ? '♪' : '♪̸';
+  });
+  let maxMode = false, nativeFs = false, userMax = false, autoMax = false;
+  function setMaximized(on, syncFullscreen = true) {
+    maxMode = on;
+    document.body.classList.toggle('board-max', on);
+    $('btn-max').title = on ? '恢复正常布局（Esc 退出）' : '棋盘最大化（Esc 退出）';
+    window.dispatchEvent(new Event('resize'));
+    if (syncFullscreen) {
+      if (on) {
+        const el = document.documentElement;
+        if (el.requestFullscreen) {
+          try { const p = el.requestFullscreen(); if (p && p.then) p.then(() => { nativeFs = true; }).catch(() => { nativeFs = false; }); }
+          catch (_) { nativeFs = false; }
+        }
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        try { const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+      }
+    }
+  }
+  function handleOrientation() {
+    if (userMax) return;
+    const should = compactMQ.matches && innerWidth > innerHeight && innerHeight < 560;
+    if (should && !autoMax) { autoMax = true; setMaximized(true, false); }
+    else if (!should && autoMax) { autoMax = false; setMaximized(false, false); }
+  }
+  window.addEventListener('resize', handleOrientation);
+  $('btn-max').addEventListener('click', () => { userMax = true; autoMax = false; setMaximized(!maxMode); });
+  $('btn-max-fab').addEventListener('click', () => { userMax = true; autoMax = false; setMaximized(!maxMode); });
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && nativeFs) { nativeFs = false; if (maxMode) setMaximized(false, false); }
+  });
+  $('btn-undo').addEventListener('click', () => {
+    if (!state.game || state.mode === 'online') return toast('联机对弈暂不支持单方悔棋');
+    if (state.game.undo()) { clearMoves(); updateState(state.game.getState()); }
+  });
+  $('btn-hint').addEventListener('click', () => {
+    if (!state.game || state.mode === 'online') return toast('联机对弈不提供提示');
+    const h = state.game.hint();
+    if (h) toast('推荐：' + h);
+  });
+  $('btn-pass').addEventListener('click', () => {
+    if (state.game && state.game.canInteract()) state.game.pass();
+  });
+  $('btn-finish').addEventListener('click', () => {
+    if (!state.game) return;
+    if (state.mode === 'online') Net.send({ type: 'relay', payload: { kind: 'finish' } });
+    state.game.finish();
+  });
+  $('btn-resign').addEventListener('click', () => {
+    if (!state.game || (state.game.getState && state.game.getState().over)) return;
+    if (state.mode === 'online') Net.send({ type: 'relay', payload: { kind: 'resign', side: state.seat } });
+    state.game.resign();
+  });
+  $('btn-restart').addEventListener('click', requestRestart);
+  $('btn-result-rematch').addEventListener('click', requestRestart);
+  $('btn-result-close').addEventListener('click', () => { $('result-overlay').hidden = true; });
+
+  function resetLocalForOnline() { clearMoves(); $('result-overlay').hidden = true; startGame(); }
+  function requestRestart() {
+    if (state.mode === 'online' && state.room) {
+      if (state.seat === 0) {
+        const puzzle = state.gameKey === 'sudoku' && state.game ? state.game.getPuzzle() : null;
+        Net.send({ type: 'rematch', payload: { difficulty: state.difficulty, goSize: state.goSize,
+          playerCount: state.playerCount, jumpRule: state.jumpRule, puzzle } });
+        resetLocalForOnline();
+      } else {
+        Net.send({ type: 'relay', payload: { kind: 'askRematch' } });
+        toast('已请求房主重新开局');
+      }
+    } else { clearMoves(); startGame(); }
+  }
+
+  /* ── 服务器配置与房间 ── */
+  const cfg = Platform.getServerConfig();
+  $('input-server').value = cfg ? (cfg.secure ? 'https://' : 'http://') + cfg.host : '';
+  $('btn-server-save').addEventListener('click', () => {
+    const raw = $('input-server').value.trim();
+    const p = Platform.setServer(raw);
+    if (!p) return toast('请输入有效的服务器地址，如 192.168.55.7:3000');
+    $('input-server').value = (p.secure ? 'https://' : 'http://') + p.host;
+    Net.reconfigure();
+    updateChrome();
+    toast('已切换到服务器：' + p.host);
+  });
+  $('input-name').value = state.name;
+  function ensureName() {
+    state.name = ($('input-name').value.trim().slice(0, 12)) || '棋友';
+    Platform.store.set('yiqi_name', state.name);
+    return state.name;
+  }
+  $('input-name').addEventListener('change', ensureName);
+  $('btn-create-room').addEventListener('click', () => {
+    if (!Net.connected) return toast('服务未连接，请检查服务器地址');
+    ensureName();
+    state.mode = 'online'; state.started = false;
+    updateChrome();
+    Net.send({ type: 'create', game: state.gameKey, difficulty: state.difficulty,
+      goSize: state.goSize, playerCount: state.playerCount, jumpRule: state.jumpRule, name: state.name });
+  });
+  $('btn-join-room').addEventListener('click', () => joinRoom($('input-room').value.trim()));
+  $('input-room').addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom($('input-room').value.trim()); });
+  function joinRoom(code) {
+    if (!Net.connected) return toast('服务未连接，请检查服务器地址');
+    code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) return toast('请输入 6 位房间号');
+    ensureName();
+    state.mode = 'online'; state.started = false;
+    updateChrome();
+    Net.send({ type: 'join', room: code, name: state.name });
+    $('input-room').value = '';
+  }
+  $('btn-leave-room').addEventListener('click', () => {
+    Net.send({ type: 'leave' });
+    Object.assign(state, { room: null, seat: null, peerName: '', peerOnline: false, started: false });
+    clearMoves();
+    placeholder(state.gameKey === 'jump' ? '联机多人跳棋' : '联机对弈', '已退出房间，可重新创建或加入房间', '邀');
+    updateRoomUI();
+  });
+  $('btn-copy-link').addEventListener('click', () => {
+    const url = Platform.inviteUrl(state.room) || (Net.lanUrl() + '/?room=' + state.room);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(() => toast('邀请链接已复制：' + url), () => toast('请手动复制：' + url));
+    } else toast('邀请链接：' + url);
+  });
+
+  /* ── 网络消息 ── */
+  Net.onStatus(status => {
+    $('net-label').textContent = status === 'online' ? '联机在线'
+      : (status === 'unconfigured' ? '未配置服务器' : '服务重连中');
+    $('net-chip').className = 'net-chip ' + (status === 'online' ? 'online' : 'offline');
+    if (status === 'online' && Net.addresses.length) updateChrome();
+  });
+  Net.onMessage(msg => {
+    switch (msg.type) {
+      case 'welcome': updateChrome(); break;
+      case 'created':
+        Object.assign(state, { room: msg.room, seat: msg.seat, peerOnline: false, started: false,
+          gameKey: msg.game, difficulty: msg.difficulty, goSize: msg.goSize || state.goSize,
+          playerCount: msg.playerCount || state.playerCount, jumpRule: msg.jumpRule || state.jumpRule,
+          seats: msg.seats || [] });
+        if (msg.game === 'jump' && state.playerCount > 2) startGame();
+        else placeholder('等待棋友加入', `把房间号 ${msg.room} 或邀请链接发给棋友${state.playerCount > 2 ? '（' + state.playerCount + ' 人房）' : ''}`, '候');
+        updateRoomUI();
+        toast('房间已创建：' + msg.room);
+        break;
+      case 'joined':
+        Object.assign(state, { room: msg.room, seat: msg.seat, peerOnline: true,
+          peerName: msg.opponentName || '房主', gameKey: msg.game, difficulty: msg.difficulty,
+          goSize: msg.goSize || state.goSize, playerCount: msg.playerCount || state.playerCount,
+          jumpRule: msg.jumpRule || state.jumpRule, seats: msg.seats || [] });
+        clearMoves();
+        if (msg.game === 'jump' && state.playerCount > 2) {
+          startGame();
+          Net.send({ type: 'relay', payload: { kind: 'askState', from: msg.seat } });
+        } else if (msg.game !== 'sudoku') startGame();
+        else { state.started = false; placeholder('等待题目同步', '房主正在生成数独题目…', '待'); updateChrome(); }
+        updateRoomUI();
+        toast('已加入房间 ' + msg.room + '，对局开始！');
+        break;
+      case 'peer_joined':
+        Object.assign(state, { peerOnline: true, peerName: msg.opponentName || '棋友',
+          gameKey: msg.game, difficulty: msg.difficulty, goSize: msg.goSize || state.goSize,
+          playerCount: msg.playerCount || state.playerCount, jumpRule: msg.jumpRule || state.jumpRule,
+          seats: msg.seats || [] });
+        if (msg.game === 'jump' && state.playerCount > 2) {
+          if (state.game && state.game.setNames) state.game.setNames(state.seats);
+          updateRoomUI();
+          toast(state.peerName + ' 已入席，当前 ' + (state.seats || []).filter(Boolean).length + '/' + state.playerCount + ' 人');
+        } else {
+          clearMoves(); startGame();
+          if (msg.game === 'sudoku' && state.game) {
+            Net.send({ type: 'relay', payload: { kind: 'start', puzzle: state.game.getPuzzle() } });
+          }
+          updateRoomUI();
+          toast(state.peerName + ' 已加入，对局开始！');
+        }
+        break;
+      case 'peer_left':
+        if (state.gameKey === 'jump' && state.playerCount > 2 && state.game && msg.seat !== undefined) {
+          if (state.seats) state.seats[msg.seat] = '';
+          state.game.setNames && state.game.setNames(state.seats);
+          state.game.resign(msg.seat);
+          updateRoomUI();
+          toast('有棋友离开，该席位已退出对局');
+        } else {
+          Object.assign(state, { peerOnline: false, peerName: '', started: false });
+          destroyGame();
+          placeholder('对手已离开', '可等待对手重连，或退出房间重新开局', '散');
+          updateRoomUI();
+          toast('对手已离开房间');
+        }
+        break;
+      case 'left':
+        Object.assign(state, { room: null, seat: null, peerOnline: false, peerName: '', seats: [], started: false });
+        updateRoomUI();
+        break;
+      case 'rematch': {
+        const p = msg.payload || {};
+        if (p.difficulty) state.difficulty = p.difficulty;
+        if (p.goSize) state.goSize = p.goSize;
+        if (p.playerCount || msg.playerCount) state.playerCount = p.playerCount || msg.playerCount;
+        if (p.jumpRule) state.jumpRule = p.jumpRule;
+        if (msg.seats) state.seats = msg.seats;
+        if (state.mode === 'online') {
+          state.started = false; state.pendingPuzzle = p.puzzle || null;
+          clearMoves(); startGame(); updateRoomUI();
+        }
+        break;
+      }
+      case 'relay': {
+        const p = msg.payload || {};
+        if (!state.game) return;
+        switch (p.kind) {
+          case 'move':
+            if (state.game.apply(p.move, true)) {
+              addMoveChip({ notation: p.notation || describeMove(p.move), side: p.side !== undefined ? p.side : 1 - state.seat });
+            }
+            break;
+          case 'resign': state.game.resign(p.side); break;
+          case 'finish': state.game.finish(); break;
+          case 'askState':
+            if (state.seat === 0 && state.game.getSnapshot) {
+              Net.send({ type: 'relay', payload: { kind: 'fullState', to: p.from,
+                snapshot: state.game.getSnapshot(), seats: state.seats } });
+            }
+            break;
+          case 'fullState':
+            if (p.to === state.seat && state.game.loadSnapshot && state.game.loadSnapshot(p.snapshot)) {
+              if (p.seats) { state.seats = p.seats; state.game.setNames && state.game.setNames(p.seats); }
+              renderMovesFrom(state.game.getHistory()); updateRoomUI();
+            }
+            break;
+          case 'settings':
+            state.difficulty = p.difficulty;
+            if (p.goSize) state.goSize = p.goSize;
+            if (p.playerCount) state.playerCount = p.playerCount;
+            if (p.jumpRule) state.jumpRule = p.jumpRule;
+            resetLocalForOnline();
+            break;
+          case 'size':
+            if (p.size) state.goSize = p.size;
+            if (p.difficulty) state.difficulty = p.difficulty;
+            resetLocalForOnline();
+            toast('房主将棋盘切换为 ' + state.goSize + ' 路，双方重新开局');
+            break;
+          case 'rule':
+            if (p.jumpRule) state.jumpRule = p.jumpRule;
+            if (p.playerCount) state.playerCount = p.playerCount;
+            if (p.difficulty) state.difficulty = p.difficulty;
+            resetLocalForOnline();
+            toast('房主将跳法切换为「' + (state.jumpRule === 'seesaw' ? '对称空跳' : '传统单跳') + '」，双方重新开局');
+            break;
+          case 'start':
+            if (p.puzzle && state.game.loadState) {
+              state.started = true;
+              state.game.loadState({ puzzle: p.puzzle.puzzle, solution: p.puzzle.solution,
+                values: p.puzzle.puzzle, rival: null, history: [], over: null });
+              clearMoves(); updateRoomUI();
+            } else state.pendingPuzzle = p.puzzle;
+            break;
+          case 'askRematch':
+            if (state.seat === 0) {
+              const puzzle = state.gameKey === 'sudoku' && state.game ? state.game.getPuzzle() : null;
+              Net.send({ type: 'rematch', payload: { difficulty: state.difficulty, goSize: state.goSize,
+                playerCount: state.playerCount, jumpRule: state.jumpRule, puzzle } });
+              resetLocalForOnline();
+            }
+            break;
+        }
+        break;
+      }
+      case 'error': toast(msg.message || '操作失败'); break;
+    }
+  });
+
+  function describeMove(move) {
+    if (!move) return '落子';
+    if (move.pass) return '虚手';
+    if (move.r !== undefined) return `${move.r + 1}行${move.c + 1}列=${move.v}`;
+    if (move.fx !== undefined) return `(${move.fx},${move.fy})→(${move.tx},${move.ty})`;
+    if (move.from !== undefined) return '跳棋着法';
+    const cols = state.gameKey === 'go' ? 'ABCDEFGHJKLMNOPQRST' : 'ABCDEFGHJKLMNOP';
+    const lines = state.gameKey === 'go' ? state.goSize : 15;
+    return cols[move.x] + (lines - move.y);
+  }
+
+  /* ── 启动 ── */
+  $('app-version').textContent = Platform.appVersion();
+  applyDrawerTabs();
+  updateChrome();
+  startGame();
+  handleOrientation();
+  const params = Platform.query;
+  if (params.get('max') === '1') setMaximized(true, false);
+  const urlRoom = params.get('room');
+  if (urlRoom) {
+    const tryJoin = () => Net.connected ? joinRoom(urlRoom) : setTimeout(tryJoin, 300);
+    tryJoin();
+  }
+  if (window.Updater) Updater.init();
+})();

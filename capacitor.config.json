@@ -1,0 +1,12 @@
+{
+  "appId": "club.yiqi.chess",
+  "appName": "云屿弈趣",
+  "webDir": "web",
+  "server": {
+    "androidScheme": "http"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#f3ede1"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "yunyu-yiqi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "云屿弈趣 — 模块化棋牌小游戏集合（Web / Android APK / 后续小程序）",
+  "scripts": {
+    "serve": "node server/index.js",
+    "test:relay": "node tools/test-relay.js",
+    "test:web": "node tools/test-web.js",
+    "test": "npm run test:relay && npm run test:web",
+    "apk": "bash tools/build-apk.sh",
+    "release": "node tools/release.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
+  }
+}

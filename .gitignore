@@ -1,0 +1,12 @@
+.tools/
+.workbuddy/
+node_modules/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+.DS_Store

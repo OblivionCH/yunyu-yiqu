@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "code": 100,
+  "minAndroid": 8,
+  "publishedAt": "2026-12-25",
+  "notes": "云屿弈趣 v1.0.0：五子棋、中国象棋、围棋、数独、跳棋；局域网/公网联机；GitHub 版本清单与多镜像自动升级",
+  "apk": {
+    "name": "yunyu-yiqi-1.0.0.apk",
+    "size": 3193099,
+    "sha256": "2a7831f03e5ca5b218a3af48fe3695cee25bc0d63c08aa92d57d399260df635c"
+  }
+}

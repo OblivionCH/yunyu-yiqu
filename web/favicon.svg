@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#b84434"/>
+  <rect x="8" y="8" width="48" height="48" rx="8" fill="none" stroke="#fff8ef" stroke-opacity="0.65" stroke-width="1.5"/>
+  <text x="32" y="45" text-anchor="middle" font-family="SimSun, Songti SC, serif" font-size="36" font-weight="700" fill="#fff8ef">弈</text>
+</svg>
