@@ -10,7 +10,8 @@ web/                    前端（原生 ES + Canvas，无重框架）
   core/                 平台适配、网络、升级、音效、注册中心
   games/<id>/           每个游戏独立目录：engine.js（规则/AI/绘制）+ index.js（manifest）
   games/_template/      新游戏模板：复制目录 + 在 games/index.js 追加一行即可
-server/index.js         Node.js + ws 局域网/公网房间中继 + UDP 自动发现
+android/…/LanServer.java  APK 内置局域网大厅（协议 v2 + UDP 发现，纯 Java 可 JVM 回归测试）
+server/index.js         Node.js + ws 房间中继 + UDP 自动发现（网页版/电脑棋社/公网；手机之间不再必需）
 android/                Capacitor Android 工程（含原生升级插件 YiqiNativePlugin）
 tools/                  构建、发版、图标与端到端测试脚本
 releases/version.json   GitHub 版本清单（含 SHA-256 与大小）
@@ -28,7 +29,16 @@ cd server && npm install && npm start
 http://本机局域网IP:3000/
 ```
 
-同一 Wi-Fi 下安装 APK 后**无需填写服务器地址**：应用启动会向局域网广播 UDP 探测包，棋社服务应答后自动连接并出现在「在线棋友」列表。若需要跨网段或公网联机，可在联机面板手动填写地址（如 `wss://your-domain/ws`）——手动地址优先于自动发现。
+### 手机之间直接联机（不需要电脑）
+
+从 v1.0.3 起，每台安装 APK 的手机 / 平板**自带局域网大厅**：打开游戏后原生层就在本机启动 WebSocket 大厅（默认 TCP 3000）与 UDP 发现（3001），同网段设备互相发现后按固定规则自动选出「大厅主机」并让其余设备连过来：
+
+1. 局域网内有电脑棋社服务（`server/index.js`）时优先连它，兼容原来的电脑开局方式；
+2. 否则在包括本机在内的所有设备里，选 `deviceId` 字典序最小的一台当主机；只有一台设备时自己就是主机。
+
+所以同一 Wi-Fi（或同一手机热点）下，两台设备都打开「云屿弈趣」，几秒内就会在彼此的「在线棋友」列表里出现，点一下即可邀请，对方接受直接开局；对局中锁定主机不会中途迁移，主机离开后其余设备会自动重选主机并回到可重新邀请的状态。无需电脑、无需填写任何地址。若路由器开启了 AP 隔离（访客 Wi-Fi 常见），设备之间无法互通，可改用其中一台开手机热点让另一台连接。
+
+浏览器网页版与跨网段 / 公网联机仍可运行 Node 服务：`cd server && npm install && npm start`，浏览器打开 `http://本机局域网IP:3000/`；APK 联机面板也保留「手动指定电脑棋社」用于跨网段（如 `wss://your-domain/ws`）。注意 v1.0.3 首次启动会清理旧版遗留的手动地址，避免覆盖自动互联。
 
 ## Android APK
 
@@ -37,8 +47,9 @@ bash tools/build-apk.sh release   # 需要 .tools/jdk21 与 .tools/android-sdk�
 ```
 
 - 包名 `club.yunyu.yiqu`，应用名「云屿弈趣」
-- 内置全部网页资源，离线可玩；联机时自动发现局域网棋社
-- 原生插件 `YiqiNativePlugin`：UDP 广播发现、多镜像下载、SHA-256 校验、系统安装、读取真实版本号
+- 内置全部网页资源，离线可玩；**联机时每台设备内置大厅（`LanServer.java`：Java-WebSocket + UDP 发现），同一 Wi-Fi 下手机/平板自动发现并选举主机，无需电脑**
+- 原生插件 `YiqiNativePlugin`：启动内置大厅、缓存同网段设备、旧版 UDP 探测兼容、多镜像下载、SHA-256 校验、系统安装、读取真实版本号
+- 依赖：`org.java-websocket:Java-WebSocket:1.5.7`（构建时经阿里云 / Maven Central 拉取）
 
 ## 版本与升级（GitHub 自动维护）
 
@@ -81,9 +92,11 @@ GitHub Actions（`Release APK`）随后自动完成：
 ```bash
 node tools/test-relay.js         # 联机中继协议（12 项）
 node tools/test-presence.js      # 在线列表与邀请协议（13 项）
-node tools/test-discovery.js     # UDP 局域网自动发现
+node tools/test-discovery.js     # UDP 局域网自动发现（电脑棋社服务）
+node tools/test-lanserver.js     # APK 内置大厅（Java LanServer）协议 + UDP 发现缓存（38 项，自动下载依赖并编译）
+CDP=http://127.0.0.1:9333 node tools/test-p2p.js           # 无电脑联机：选举规则 + 模拟原生双端迁移/邀请/锁定/主机离线回落（30 项）
 CDP=http://127.0.0.1:9333 node tools/test-web.js           # Web 与手机/平板响应式（0 控制台错误）
-CDP=http://127.0.0.1:9333 node tools/test-discovery-ui.js  # 模拟原生端自动发现流程
+CDP=http://127.0.0.1:9333 node tools/test-discovery-ui.js  # 模拟原生端自动发现流程（旧版电脑棋社兼容）
 CDP=http://127.0.0.1:9333 node tools/test-updater.js       # 升级清单、镜像自动切换与 SHA-256 校验
 CDP=http://127.0.0.1:9333 node tools/test-invite-ui.js     # 双端真实邀请与开局 UI
 ```

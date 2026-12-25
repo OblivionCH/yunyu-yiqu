@@ -305,28 +305,41 @@
         : '创建房间，与好友实时对弈')
       : (state.mode === 'local' ? (key === 'jump' ? `${state.playerCount} 人同屏轮流 · 跳棋` : '同屏轮流 · 面对面手谈')
         : `与「${m.difficultyLabels[state.difficulty - 1]}」电脑棋手对弈`);
-    $('net-label').textContent = Net.connected ? '联机在线'
-      : (Net.status === 'discovering' ? '正在查找棋社…'
-        : (Net.status === 'unconfigured' ? '未发现局域网棋社' : '服务重连中'));
+    $('net-label').textContent = netStatusLabel(Net.status, Net.connected);
     $('net-chip').className = 'net-chip ' + (Net.connected ? 'online' : 'offline');
     const cfg = Platform.getServerConfig();
     const src = Platform.serverSource();
+    const lobby = Platform.lobbyInfo();
     const srcLabel = src === 'auto' ? '局域网自动发现' : (src === 'manual' ? '手动指定'
       : (src === 'page' ? '当前页面' : (src === 'query' ? '链接指定' : '')));
-    $('server-tip').textContent = cfg
-      ? '服务器：' + (cfg.secure ? 'https://' : 'http://') + cfg.host + (srcLabel ? ' · ' + srcLabel : '')
-      : (Platform.isNative
-        ? '暂未发现局域网棋社：请确认手机与棋社主机在同一 Wi-Fi，且主机已启动棋社服务（电脑运行 server/index.js）。'
-        : '单机游戏可正常使用；联机请先连接服务器。');
-    $('lan-hint').innerHTML = cfg
-      ? '好友打开：<b>' + esc(Net.lanUrl()) + '</b>'
-      : '请先配置联机服务器地址';
+    if (lobby && lobby.kind === 'self') {
+      $('server-tip').textContent = '本机已自动成为大厅主机（无需电脑）：同一 Wi-Fi / 热点下的好友打开游戏就会出现在上方在线棋友列表。';
+    } else if (lobby && lobby.kind === 'peer') {
+      $('server-tip').textContent = '已自动互联到附近设备「' + (lobby.name || '同一网络设备') + '」的大厅（' + lobby.host + '）。';
+    } else if (lobby && lobby.kind === 'desktop') {
+      $('server-tip').textContent = '已自动发现并连接电脑棋社服务 ' + (cfg ? (cfg.secure ? 'https://' : 'http://') + cfg.host : '') + '。';
+    } else {
+      $('server-tip').textContent = cfg
+        ? '服务器：' + (cfg.secure ? 'https://' : 'http://') + cfg.host + (srcLabel ? ' · ' + srcLabel : '')
+        : (Platform.isNative
+          ? '正在寻找同一 Wi-Fi 下的棋友：请确认双方连接同一 Wi-Fi（或同一手机热点）并都已打开游戏。'
+          : '单机游戏可正常使用；联机请先连接服务器。');
+    }
+    if (lobby && (lobby.kind === 'self' || lobby.kind === 'peer')) {
+      $('lan-hint').innerHTML = '同一 Wi-Fi（或同一手机热点）下，好友打开游戏就会出现在「在线棋友」列表，直接点击邀请即可，无需填写任何地址。';
+    } else if (cfg) {
+      $('lan-hint').innerHTML = '好友打开：<b>' + esc(Net.lanUrl()) + '</b>';
+    } else {
+      $('lan-hint').textContent = '请先配置联机服务器地址';
+    }
     $('lan-hint-2').innerHTML = $('lan-hint').innerHTML;
     refreshActions();
   }
 
   function updateRoomUI() {
     const inRoom = !!state.room;
+    /* 房间内锁定当前大厅主机，避免对局中途因新设备加入或主机选举变化而掉线迁移 */
+    Net.pin(inRoom);
     $('room-idle').hidden = inRoom;
     $('room-active').hidden = !inRoom;
     const badge = $('room-badge');
@@ -504,10 +517,15 @@
     if (Platform.serverSource() === 'manual' || Platform.serverSource() === 'query') {
       return toast('当前使用手动指定的地址；清空下方输入框并点「连接」后可恢复自动发现');
     }
-    toast('正在扫描局域网棋社…');
+    toast('正在扫描同一 Wi-Fi 下的棋友…');
     const found = await Net.rescan();
     updateChrome();
-    toast(found ? '已发现局域网棋社：' + found.host : '未发现局域网棋社，请确认棋社主机已启动且在同一 Wi-Fi');
+    const lobby = Platform.lobbyInfo();
+    if (lobby && lobby.kind === 'self') toast('扫描完成：当前由本机担任大厅主机，等待好友打开游戏自动加入');
+    else if (lobby && lobby.kind === 'peer') toast('已连接到附近设备「' + (lobby.name || '同一网络设备') + '」的大厅');
+    else if (lobby && lobby.kind === 'desktop') toast('已连接电脑棋社：' + lobby.host);
+    else if (found) toast('已发现局域网棋社：' + found.host);
+    else toast('未发现其他设备，请确认双方在同一 Wi-Fi / 热点下并已打开游戏');
   });
   $('btn-server-save').addEventListener('click', () => {
     const raw = $('input-server').value.trim();
@@ -516,7 +534,7 @@
       $('input-server').value = '';
       Net.reconfigure();
       updateChrome();
-      toast(Platform.isNative ? '已清除手动地址，正在重新扫描局域网棋社…' : '已清除手动服务器地址');
+      toast(Platform.isNative ? '已清除手动地址，正在自动寻找附近棋友…' : '已清除手动服务器地址');
       return;
     }
     const p = Platform.setServer(raw);
@@ -541,7 +559,13 @@
     const others = state.onlineUsers.filter(u => u.id !== Net.clientId);
     $('online-count').textContent = `${state.onlineUsers.length} 人在线`;
     if (!others.length) {
-      host.innerHTML = '<div class="online-empty">暂未发现其他在线棋友</div>';
+      const lobby = Platform.lobbyInfo();
+      const empty = !Net.connected
+        ? '正在寻找附近棋友…'
+        : (Platform.isNative && lobby
+          ? '暂未发现其他在线棋友 · 请确认好友也打开了「云屿弈趣」，且两台设备连接同一 Wi-Fi 或同一手机热点'
+          : '暂未发现其他在线棋友');
+      host.innerHTML = '<div class="online-empty">' + empty + '</div>';
       return;
     }
     const gameName = meta().title;
@@ -639,11 +663,33 @@
     } else toast('邀请链接：' + url);
   });
 
+  function netStatusLabel(status, connected) {
+    if (connected || status === 'online') return '联机在线';
+    if (status === 'discovering') return '正在寻找附近棋友…';
+    if (status === 'connecting') return '正在连接大厅…';
+    if (status === 'unconfigured') return '未发现可联机设备';
+    return '服务重连中';
+  }
+  /* 大厅主机切换（旧主机离开/被更强候选替代）：若正在房间里，回到可重新邀请的状态 */
+  Net.onHostChange(() => {
+    const wasInRoom = !!state.room;
+    state.outgoingInvite = null;
+    renderPendingInvite();
+    hideIncomingInvite();
+    if (wasInRoom) {
+      Object.assign(state, { room: null, seat: null, peerOnline: false, peerName: '', seats: [], started: false });
+      clearMoves();
+      if (state.mode === 'online') {
+        placeholder(state.gameKey === 'jump' ? '联机多人跳棋' : '联机对弈', '大厅主机已更换，请从在线列表重新邀请好友', '邀');
+      }
+      updateRoomUI();
+      toast('大厅主机已离开，已自动切换，请重新邀请好友');
+    }
+  });
+
   /* ── 网络消息 ── */
   Net.onStatus(status => {
-    $('net-label').textContent = status === 'online' ? '联机在线'
-      : (status === 'discovering' ? '正在查找棋社…'
-        : (status === 'unconfigured' ? '未发现局域网棋社' : '服务重连中'));
+    $('net-label').textContent = netStatusLabel(status, Net.connected);
     $('net-chip').className = 'net-chip ' + (status === 'online' ? 'online' : 'offline');
     if (status === 'online') {
       ensureName();

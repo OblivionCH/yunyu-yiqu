@@ -2,6 +2,7 @@ package club.yunyu.yiqu;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
@@ -16,6 +17,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -39,9 +41,110 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.Executors;
 
-/** 原生能力：局域网自动发现、多镜像升级安装、屏幕常亮 */
+/** 原生能力：内置局域网大厅、局域网自动发现、多镜像升级安装、屏幕常亮 */
 @CapacitorPlugin(name = "YiqiNative")
 public class YiqiNativePlugin extends Plugin {
+
+    /* ── 内置局域网大厅：每台设备自己就是棋社主机，同一 Wi-Fi 下自动互联，无需电脑 ── */
+    private static final Object LAN_LOCK = new Object();
+    private static LanServer sLanServer;
+    private static WifiManager.MulticastLock sMulticastLock;
+
+    @PluginMethod
+    public void startLanServer(PluginCall call) {
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                LanServer s = ensureLanServer();
+                JSObject ret = lanInfoJson(s);
+                runOnUi(() -> call.resolve(ret));
+            } catch (Exception e) {
+                runOnUi(() -> call.reject(e.getMessage() == null ? e.toString() : e.getMessage()));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getLanInfo(PluginCall call) {
+        startLanServer(call);
+    }
+
+    /* 同网段最近活跃的其它设备（原生发现线程每 1.5 秒广播一次探测并缓存应答），供前端选举大厅主机 */
+    @PluginMethod
+    public void getPeers(PluginCall call) {
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                ensureLanServer();
+                LanServer s = sLanServer;
+                JSONArray raw = s != null ? s.getPeers() : new JSONArray();
+                JSArray peers = new JSArray();
+                for (int i = 0; i < raw.length(); i++) peers.put(raw.getJSONObject(i));
+                JSObject ret = new JSObject();
+                ret.put("peers", peers);
+                runOnUi(() -> call.resolve(ret));
+            } catch (Exception e) {
+                runOnUi(() -> call.reject(e.getMessage() == null ? e.toString() : e.getMessage()));
+            }
+        });
+    }
+
+    private LanServer ensureLanServer() throws Exception {
+        synchronized (LAN_LOCK) {
+            if (sLanServer != null) return sLanServer;
+            Context ctx = getContext().getApplicationContext();
+            SharedPreferences sp = ctx.getSharedPreferences("yiqi_lan", Context.MODE_PRIVATE);
+            String did = sp.getString("device_id", "");
+            if (did == null || did.length() < 8) {
+                did = LanServer.randomHex(8);
+                sp.edit().putString("device_id", did).apply();
+            }
+            String name = resolveDeviceName(ctx);
+            Exception last = null;
+            for (int p = LanServer.DEFAULT_PORT; p <= LanServer.DEFAULT_PORT + 10; p++) {
+                try {
+                    LanServer s = new LanServer(p, LanServer.DEFAULT_DISCOVERY_PORT, name, did);
+                    s.startAndWait(1800);
+                    sLanServer = s;
+                    break;
+                } catch (Exception e) {
+                    last = e;
+                }
+            }
+            if (sLanServer == null) throw last != null ? last : new Exception("内置大厅启动失败");
+            try {
+                WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    sMulticastLock = wm.createMulticastLock("yunyu-yiqu-lan");
+                    sMulticastLock.setReferenceCounted(false);
+                    sMulticastLock.acquire();
+                }
+            } catch (Exception ignored) {}
+            return sLanServer;
+        }
+    }
+
+    private static String resolveDeviceName(Context ctx) {
+        String name = null;
+        try {
+            if (Build.VERSION.SDK_INT >= 25) {
+                name = Settings.Global.getString(ctx.getContentResolver(), Settings.Global.DEVICE_NAME);
+            }
+        } catch (Exception ignored) {}
+        if (name == null || name.trim().isEmpty()) name = Build.MODEL;
+        if (name == null || name.trim().isEmpty()) name = "Android";
+        return name.trim();
+    }
+
+    private JSObject lanInfoJson(LanServer s) {
+        JSObject o = new JSObject();
+        o.put("port", s.getPort());
+        o.put("discoveryPort", s.getDiscoveryPort());
+        o.put("deviceId", s.getDeviceId());
+        o.put("name", s.getDeviceName());
+        List<String> ips = LanServer.lanAddresses();
+        o.put("lanIp", ips.isEmpty() ? "127.0.0.1" : ips.get(0));
+        o.put("running", true);
+        return o;
+    }
 
     @PluginMethod
     public void getVersion(PluginCall call) {

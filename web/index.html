@@ -20,7 +20,7 @@
       </div>
     </div>
     <div class="topbar-right">
-      <span class="net-chip" id="net-chip"><i class="dot"></i><span id="net-label">正在查找棋社…</span></span>
+      <span class="net-chip" id="net-chip"><i class="dot"></i><span id="net-label">正在寻找附近棋友…</span></span>
       <button class="icon-btn" id="btn-max" title="棋盘最大化（Esc 退出）" aria-label="最大化棋盘">⤢</button>
       <button class="icon-btn" id="btn-sound" title="音效开关" aria-label="音效开关">♪</button>
       <button class="icon-btn btn-drawer" id="btn-drawer" title="设置与联机" aria-label="设置与联机">☰</button>
@@ -128,27 +128,27 @@
         <section class="drawer-section" data-panel="room" hidden>
           <div class="panel">
             <div class="panel-title"><span>局域网棋社</span><small>LAN</small></div>
-            <p class="size-tip" id="discover-tip">同一 Wi-Fi 下自动发现棋社服务并连接，无需填写地址。</p>
+            <p class="size-tip" id="discover-tip">同一 Wi-Fi（或同一手机热点）下，两台设备打开游戏就会自动发现并联机，无需电脑、服务器或填写任何地址。</p>
             <div class="btn-row">
-              <button class="btn primary full" id="btn-server-scan">扫描局域网棋社</button>
+              <button class="btn primary full" id="btn-server-scan">扫描附近棋友</button>
             </div>
             <p class="size-tip" id="server-tip"></p>
           </div>
 
           <div class="panel">
-            <div class="panel-title"><span>手动指定服务器</span><small>SERVER</small></div>
-            <label class="field-label">地址（跨网段 / 公网时填写；留空后点「连接」恢复自动发现）</label>
+            <div class="panel-title"><span>手动指定电脑棋社</span><small>ADVANCED</small></div>
+            <label class="field-label">高级用法：仅有电脑运行棋社服务或跨网段时才需要填写；留空后点「连接」恢复自动互联</label>
             <div class="join-row">
               <input id="input-server" class="text-input" placeholder="192.168.55.7:3000">
               <button class="btn" id="btn-server-save">连接</button>
             </div>
-            <p class="size-tip">手动地址优先于自动发现；清空输入框再点「连接」即可清除。</p>
+            <p class="size-tip">平时无需填写：同一 Wi-Fi 下手机之间会自动互联。手动地址优先于自动发现，清空输入框再点「连接」即可清除。</p>
           </div>
 
           <div class="panel">
             <div class="panel-title"><span>在线棋友</span><small id="online-count">0 人在线</small></div>
-            <p class="size-tip">点击棋友发送对弈邀请，对方接受后即自动开局。</p>
-            <div class="online-list" id="online-list"><div class="online-empty">暂未发现其他在线棋友</div></div>
+            <p class="size-tip">同一 Wi-Fi / 热点下打开本游戏的设备会自动出现在这里；点击棋友发送对弈邀请，对方接受即自动开局。</p>
+            <div class="online-list" id="online-list"><div class="online-empty">正在寻找附近棋友…</div></div>
             <div class="invite-pending" id="invite-pending" hidden>
               <span id="invite-pending-text">正在邀请…</span>
               <button class="btn" id="btn-invite-cancel">取消</button>
