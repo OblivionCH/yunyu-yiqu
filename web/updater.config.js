@@ -3,9 +3,12 @@
  * GitHub Actions 会自动签名构建 APK、创建 Release（含 version.json）并更新 releases/version.json
  */
 window.UPDATER_CONFIG = {
-  appVersion: '1.0.6',
+  appVersion: '1.0.7',
   githubRepo: 'OblivionCH/yunyu-yiqu',
   manifestUrl: 'https://raw.githubusercontent.com/OblivionCH/yunyu-yiqu/main/releases/version.json',
+  /* 云屿软件中心（同一局域网内的电脑上运行，端口 8787）作为首选更新源：
+   * 地址无需手工填写——联机层发现电脑棋社后自动把同主机的软件中心告知升级模块 */
+  mchubPkg: 'club.yunyu.yiqu',
   /* 占位符：{repo} {version} {tag} {file}；若模板以 / 结尾会自动补 {file}
    * 版本清单同样优先从镜像的 releases/latest/download/version.json 读取，raw 仅作兜底
    * 可在此追加云屿资源站等自建镜像，例如：

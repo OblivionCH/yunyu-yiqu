@@ -209,6 +209,18 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<!-- 新版本提醒横幅：发现更新时从顶部滑入，一键升级 -->
+<div class="upd-banner" id="upd-banner" hidden>
+  <span class="ub-icon" id="ub-icon">⬆</span>
+  <div class="ub-text">
+    <b id="ub-title">发现新版本</b>
+    <small id="ub-note"></small>
+    <div class="ub-progress" id="ub-progress" hidden><i id="ub-bar"></i></div>
+  </div>
+  <button type="button" class="ub-btn" id="ub-action">立即升级</button>
+  <button type="button" class="ub-close" id="ub-close" aria-label="稍后提醒">✕</button>
+</div>
+
 <!-- 在线棋友悬浮挂件：角标显示在线人数，点击展开列表直接邀请 -->
 <button type="button" class="lobby-fab" id="lobby-fab" hidden title="在线棋友" aria-label="在线棋友">
   <span class="fab-icon">👥</span>

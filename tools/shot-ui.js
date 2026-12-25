@@ -40,5 +40,7 @@ async function shoot(viewport, file, actions = []) {
   await shoot({ w: 390, h: 844, mobile: true }, '.e2e-shots/ui-phone.png');
   await shoot({ w: 390, h: 844, mobile: true }, '.e2e-shots/ui-phone-xiangqi.png',
     [`document.querySelector('[data-game="xiangqi"]').click()`, `startGameRef || 0`].slice(0, 1));
+  await shoot({ w: 390, h: 844, mobile: true }, '.e2e-shots/ui-update-banner.png',
+    [`window.onUpdateStatus({state:'available',mirror:'',percent:0,message:'发现新版本 v9.9.9'}, {version:'9.9.9',notes:'界面焕新：对阵色块 + VS 金章 + 彩色胶囊按钮',apk:{name:'a.apk',sha256:'x'}})`]);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
