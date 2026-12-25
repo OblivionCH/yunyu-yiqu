@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">云屿弈趣</string>
     <string name="title_activity_main">云屿弈趣</string>
-    <string name="package_name">club.yiqi.chess</string>
-    <string name="custom_url_scheme">club.yiqi.chess</string>
+    <string name="package_name">club.yunyu.yiqu</string>
+    <string name="custom_url_scheme">club.yunyu.yiqu</string>
 </resources>

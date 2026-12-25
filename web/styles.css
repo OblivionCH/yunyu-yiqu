@@ -481,3 +481,60 @@ body.board-max .stage.jump-stage .board-host {
   body.board-max .board-host.xiangqi-board { width: min(calc(100vw - 34px), calc((100dvh - 116px) * 48 / 53), 1268px); }
   body.board-max .stage.jump-stage .board-host { width: min(calc(100vw - 34px), calc(100dvh - 160px), 1400px); }
 }
+
+/* ── 版本徽标、在线棋友与邀请弹窗 ── */
+.ver-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px;
+  font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  vertical-align: middle; letter-spacing: .02em;
+  color: var(--ink-soft); background: rgba(184, 68, 52, .09);
+  border: 1px solid rgba(184, 68, 52, .24); border-radius: 999px;
+}
+.ver-badge.update { color: #fff; background: var(--red); border-color: var(--red); cursor: pointer; }
+.brand h1 { display: flex; align-items: baseline; flex-wrap: wrap; }
+.online-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-height: 210px; overflow-y: auto; }
+.online-empty { color: var(--ink-soft); font-size: 12px; padding: 10px 4px; text-align: center; }
+.online-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: rgba(255, 253, 248, .75); text-align: left; cursor: pointer;
+  min-height: 44px; transition: border-color .15s, background .15s;
+}
+.online-item:hover { border-color: var(--red); background: #fff; }
+.online-item .avatar {
+  width: 28px; height: 28px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; font-weight: 700;
+  background: var(--red); color: #fff8ef;
+}
+.online-item .who { flex: 1; min-width: 0; }
+.online-item .who b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.online-item .who small { color: var(--ink-soft); font-size: 11px; }
+.online-item .st { font-size: 11px; padding: 2px 7px; border-radius: 999px; background: rgba(63, 120, 86, .12); color: var(--green); flex: none; }
+.online-item .st.busy { background: rgba(184, 68, 52, .1); color: var(--red); }
+.online-item:disabled { opacity: .55; cursor: not-allowed; }
+.invite-pending {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 8px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(184, 68, 52, .08); border: 1px solid rgba(184, 68, 52, .25);
+  font-size: 12px;
+}
+.invite-pending .btn { padding: 5px 10px; font-size: 12px; }
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center;
+  background: rgba(24, 30, 27, .48); padding: 18px;
+}
+.modal-overlay[hidden] { display: none; }
+.modal-card {
+  width: min(340px, 100%); padding: 24px 20px 18px; text-align: center;
+  background: #fffdf8; border: 1px solid var(--line); border-radius: 16px;
+  box-shadow: 0 18px 48px rgba(24, 30, 27, .22);
+}
+.modal-seal {
+  width: 48px; height: 48px; margin: 0 auto 10px; border-radius: 12px;
+  display: grid; place-items: center; font-size: 26px; font-weight: 700;
+  background: var(--red); color: #fff8ef;
+}
+.modal-card h3 { margin: 0 0 6px; font-size: 18px; }
+.modal-card p { margin: 0 0 18px; color: var(--ink-soft); font-size: 13px; line-height: 1.6; }
+.modal-actions { display: flex; gap: 10px; justify-content: center; }
+.modal-actions .btn { flex: 1; min-height: 44px; }

@@ -10,6 +10,8 @@ permissions:
 
 jobs:
   build:
+    # 未配置签名密钥时跳过，避免生成未签名包覆盖 releases/version.json 的校验值
+    if: ${{ secrets.YIQI_KEYSTORE_BASE64 != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,12 +45,12 @@ jobs:
           chmod +x tools/build-apk.sh
           bash tools/build-apk.sh release
       - name: Generate version manifest
-        run: node tools/release.mjs "dist/云屿弈趣.apk" --notes "版本 ${{ github.ref_name }}"
+        run: node tools/release.mjs "dist/yunyu-yiqu.apk" --notes "版本 ${{ github.ref_name }}"
       - name: Upload APK artifact for mirror publishing
         uses: actions/upload-artifact@v4
         with:
-          name: yunyu-yiqi-apk
-          path: dist/云屿弈趣.apk
+          name: yunyu-yiqu-apk
+          path: dist/yunyu-yiqu.apk
       - name: Commit version manifest to GitHub
         run: |
           git config user.name "github-actions[bot]"

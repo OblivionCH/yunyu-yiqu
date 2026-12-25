@@ -24,9 +24,9 @@ cd "$ROOT/android"
 mkdir -p "$ROOT/dist"
 if [ "$MODE" = "release" ] && [ -f "$ROOT/.tools/yiqi-release.jks" ]; then
   ./gradlew assembleRelease
-  cp app/build/outputs/apk/release/app-release.apk "$ROOT/dist/云屿弈趣.apk"
+  cp app/build/outputs/apk/release/app-release.apk "$ROOT/dist/yunyu-yiqu.apk"
 else
   ./gradlew assembleDebug
-  cp app/build/outputs/apk/debug/app-debug.apk "$ROOT/dist/云屿弈趣.apk"
+  cp app/build/outputs/apk/debug/app-debug.apk "$ROOT/dist/yunyu-yiqu.apk"
 fi
-echo "APK 已生成: $ROOT/dist/云屿弈趣.apk ($MODE)"
+echo "APK 已生成: $ROOT/dist/yunyu-yiqu.apk ($MODE)"

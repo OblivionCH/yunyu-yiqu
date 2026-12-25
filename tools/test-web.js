@@ -66,9 +66,12 @@ async function main() {
   await evalJS('document.querySelector(".drawer-tabs button[data-tab=room]").click()');
   await wait(150);
   check(await evalJS('!document.querySelector("[data-panel=room]").hidden'), '联机与服务器配置面板可见');
+  check(await evalJS('!!document.querySelector("#online-list") && Net.clientId > 0'), '在线棋友列表与客户端 ID 就绪');
+  check(await evalJS('document.querySelector("#ver-badge").textContent.trim()') === 'v1.0.0', '顶栏显示版本号 v1.0.0');
   await evalJS('document.querySelector(".drawer-tabs button[data-tab=app]").click()');
   await wait(150);
   check(await evalJS('!!document.querySelector("#updater-body")'), '升级与镜像面板可见');
+  check(await evalJS('!!document.querySelector("#chk-auto-update") && document.querySelector("#chk-auto-update").checked'), '自动下载更新默认开启');
 
   for (const vp of [{ name: '手机竖屏', w: 390, h: 844 }, { name: '平板竖屏', w: 768, h: 1024 }, { name: '手机横屏', w: 844, h: 390 }]) {
     await call('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: 2, mobile: true });

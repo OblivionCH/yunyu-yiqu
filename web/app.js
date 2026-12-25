@@ -16,7 +16,8 @@
     mode: 'ai', goSize: 9, playerCount: 2, jumpRule: 'seesaw',
     name: Platform.store.get('yiqi_name') || '棋友',
     room: null, seat: null, peerName: '', peerOnline: false, seats: [],
-    started: false, game: null, pendingPuzzle: null
+    started: false, game: null, pendingPuzzle: null,
+    onlineUsers: [], outgoingInvite: null, incomingInvite: null
   };
   let toastTimer = null;
   const meta = () => GameRegistry.get(state.gameKey);
@@ -507,7 +508,79 @@
     Platform.store.set('yiqi_name', state.name);
     return state.name;
   }
-  $('input-name').addEventListener('change', ensureName);
+  $('input-name').addEventListener('change', () => { ensureName(); Net.send({ type: 'hello', name: state.name }); });
+
+  /* ── 在线棋友与邀请 ── */
+  function renderOnlineList() {
+    const host = $('online-list');
+    if (!host) return;
+    const others = state.onlineUsers.filter(u => u.id !== Net.clientId);
+    $('online-count').textContent = `${state.onlineUsers.length} 人在线`;
+    if (!others.length) {
+      host.innerHTML = '<div class="online-empty">暂未发现其他在线棋友</div>';
+      return;
+    }
+    const gameName = meta().title;
+    host.innerHTML = others.map(u => {
+      const busy = u.status !== 'idle';
+      const label = u.status === 'playing' ? '对弈中' : (u.status === 'inviting' ? '邀请中' : '空闲 · 可邀请');
+      return `<button class="online-item" data-uid="${u.id}" ${busy ? 'disabled' : ''}>
+        <span class="avatar">${esc((u.name || '棋')[0])}</span>
+        <span class="who"><b>${esc(u.name)}</b><small>${u.status === 'idle' ? '邀请对弈 ' + esc(gameName) : '当前忙碌'}</small></span>
+        <span class="st${busy ? ' busy' : ''}">${label}</span>
+      </button>`;
+    }).join('');
+    host.querySelectorAll('.online-item:not(:disabled)').forEach(btn => {
+      btn.onclick = () => sendInvite(Number(btn.dataset.uid));
+    });
+  }
+  function sendInvite(to) {
+    if (!Net.connected) return toast('服务未连接，请检查服务器地址');
+    if (state.room) return toast('请先退出当前房间');
+    if (state.outgoingInvite) return toast('已有待处理的邀请');
+    ensureName();
+    const who = (state.onlineUsers.find(u => u.id === to) || {}).name || '棋友';
+    Net.send({ type: 'invite', to, game: state.gameKey, difficulty: state.difficulty,
+      goSize: state.goSize, jumpRule: state.jumpRule, name: state.name });
+    state.outgoingInvite = { to, toName: who };
+    renderPendingInvite();
+  }
+  function renderPendingInvite() {
+    const el = $('invite-pending');
+    if (!el) return;
+    el.hidden = !state.outgoingInvite;
+    if (state.outgoingInvite) $('invite-pending-text').textContent = `已邀请 ${state.outgoingInvite.toName}，等待接受…`;
+  }
+  function showIncomingInvite(msg) {
+    state.incomingInvite = msg;
+    const title = GameRegistry.get(msg.game)?.title || '对弈';
+    $('invite-detail').textContent = `${msg.fromName} 邀请你进行「${title}」两人对弈（难度 ${msg.difficulty || 1}）`;
+    $('btn-invite-accept').hidden = !!state.room;
+    $('invite-overlay').hidden = false;
+  }
+  function hideIncomingInvite() {
+    state.incomingInvite = null;
+    $('invite-overlay').hidden = true;
+  }
+  $('btn-invite-accept').onclick = () => {
+    const inv = state.incomingInvite;
+    if (!inv) return;
+    hideIncomingInvite();
+    ensureName();
+    state.mode = 'online';
+    Net.send({ type: 'invite_accept', id: inv.id });
+  };
+  $('btn-invite-decline').onclick = () => {
+    const inv = state.incomingInvite;
+    hideIncomingInvite();
+    if (inv) Net.send({ type: 'invite_decline', id: inv.id });
+  };
+  $('btn-invite-cancel').onclick = () => {
+    const inv = state.outgoingInvite;
+    state.outgoingInvite = null;
+    renderPendingInvite();
+    if (inv && inv.id) Net.send({ type: 'invite_cancel', id: inv.id });
+  };
   $('btn-create-room').addEventListener('click', () => {
     if (!Net.connected) return toast('服务未连接，请检查服务器地址');
     ensureName();
@@ -547,22 +620,83 @@
     $('net-label').textContent = status === 'online' ? '联机在线'
       : (status === 'unconfigured' ? '未配置服务器' : '服务重连中');
     $('net-chip').className = 'net-chip ' + (status === 'online' ? 'online' : 'offline');
-    if (status === 'online' && Net.addresses.length) updateChrome();
+    if (status === 'online') {
+      ensureName();
+      Net.send({ type: 'hello', name: state.name });
+      updateChrome();
+    } else {
+      state.onlineUsers = [];
+      state.outgoingInvite = null;
+      state.incomingInvite = null;
+      renderOnlineList(); renderPendingInvite(); hideIncomingInvite();
+    }
   });
   Net.onMessage(msg => {
     switch (msg.type) {
-      case 'welcome': updateChrome(); break;
-      case 'created':
-        Object.assign(state, { room: msg.room, seat: msg.seat, peerOnline: false, started: false,
+      case 'welcome':
+        ensureName();
+        Net.send({ type: 'hello', name: state.name });
+        updateChrome();
+        break;
+      case 'hello':
+        ensureName();
+        break;
+      case 'presence':
+        state.onlineUsers = msg.users || [];
+        renderOnlineList();
+        break;
+      case 'invite':
+        showIncomingInvite(msg);
+        break;
+      case 'invite_sent':
+        if (state.outgoingInvite && state.outgoingInvite.to === msg.to) {
+          state.outgoingInvite.id = msg.id;
+          state.outgoingInvite.toName = msg.toName || state.outgoingInvite.toName;
+          renderPendingInvite();
+        }
+        break;
+      case 'invite_declined':
+        if (state.outgoingInvite && state.outgoingInvite.id === msg.id) {
+          state.outgoingInvite = null; renderPendingInvite();
+        }
+        toast((msg.peerName || '棋友') + ' 婉拒了你的邀请');
+        break;
+      case 'invite_cancelled':
+      case 'invite_expired':
+        if (state.outgoingInvite && state.outgoingInvite.id === msg.id) {
+          state.outgoingInvite = null; renderPendingInvite();
+        }
+        if (state.incomingInvite && state.incomingInvite.id === msg.id) hideIncomingInvite();
+        toast(msg.type === 'invite_expired' ? '邀请已超时失效' : '对方已取消邀请');
+        break;
+      case 'peer_name':
+        if (state.seats && state.seats[msg.seat] !== undefined) {
+          state.seats[msg.seat] = msg.name;
+          if (state.game && state.game.setNames) state.game.setNames(state.seats);
+        }
+        break;
+      case 'created': {
+        state.outgoingInvite = null; renderPendingInvite(); hideIncomingInvite();
+        const viaInvite = !!msg.peerOnline;
+        Object.assign(state, { room: msg.room, seat: msg.seat, peerOnline: viaInvite,
+          peerName: msg.opponentName || '', started: false,
           gameKey: msg.game, difficulty: msg.difficulty, goSize: msg.goSize || state.goSize,
           playerCount: msg.playerCount || state.playerCount, jumpRule: msg.jumpRule || state.jumpRule,
           seats: msg.seats || [] });
-        if (msg.game === 'jump' && state.playerCount > 2) startGame();
+        if (viaInvite) {
+          clearMoves(); startGame();
+          if (msg.game === 'sudoku' && state.game) {
+            Net.send({ type: 'relay', payload: { kind: 'start', puzzle: state.game.getPuzzle() } });
+          }
+          toast(msg.opponentName + ' 已接受邀请，对局开始！');
+        } else if (msg.game === 'jump' && state.playerCount > 2) startGame();
         else placeholder('等待棋友加入', `把房间号 ${msg.room} 或邀请链接发给棋友${state.playerCount > 2 ? '（' + state.playerCount + ' 人房）' : ''}`, '候');
         updateRoomUI();
-        toast('房间已创建：' + msg.room);
+        if (!viaInvite) toast('房间已创建：' + msg.room);
         break;
+      }
       case 'joined':
+        state.outgoingInvite = null; renderPendingInvite(); hideIncomingInvite();
         Object.assign(state, { room: msg.room, seat: msg.seat, peerOnline: true,
           peerName: msg.opponentName || '房主', gameKey: msg.game, difficulty: msg.difficulty,
           goSize: msg.goSize || state.goSize, playerCount: msg.playerCount || state.playerCount,
@@ -691,6 +825,7 @@
       case 'error': toast(msg.message || '操作失败'); break;
     }
   });
+  if (Net.connected) { ensureName(); Net.send({ type: 'hello', name: state.name }); }
 
   function describeMove(move) {
     if (!move) return '落子';
@@ -704,7 +839,26 @@
   }
 
   /* ── 启动 ── */
-  $('app-version').textContent = Platform.appVersion();
+  const ver = Platform.appVersion();
+  $('app-version').textContent = ver;
+  $('ver-badge').textContent = 'v' + ver;
+  window.onUpdateStatus = (st, manifest) => {
+    const badge = $('ver-badge');
+    const hasNew = manifest && manifest.version && cmpVer(manifest.version, ver) > 0;
+    badge.textContent = hasNew ? `v${manifest.version} 可更新` : 'v' + ver;
+    badge.classList.toggle('update', !!hasNew);
+    badge.onclick = hasNew ? () => openDrawer('app') : null;
+    if (hasNew) badge.title = '发现新版本，点击前往下载安装';
+  };
+  function cmpVer(a, b) {
+    const pa = String(a || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    const pb = String(b || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
   applyDrawerTabs();
   updateChrome();
   startGame();

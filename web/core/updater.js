@@ -8,6 +8,7 @@
   const LS_MIRRORS = 'yiqi_mirrors';
   const LS_REPO = 'yiqi_github_repo';
   const LS_MANIFEST = 'yiqi_manifest_url';
+  const LS_AUTO = 'yiqi_auto_update';
   const TIMEOUT = 8000;
   const COOLDOWN = 10 * 60 * 1000;
 
@@ -19,7 +20,9 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const repo = () => Platform.store.get(LS_REPO, CFG.githubRepo || '');
   const manifestUrl = () => Platform.store.get(LS_MANIFEST, CFG.manifestUrl || '');
-  const configured = () => repo() && repo() !== 'yiqi-club/yiqi-chess';
+  const configured = () => repo() && !['yiqi-club/yiqi-chess', 'yiqi-club/yiqi-chess'].includes(repo());
+  const autoEnabled = () => Platform.store.get(LS_AUTO, '1') !== '0';
+  const notify = () => { if (global.onUpdateStatus) global.onUpdateStatus(status, current); };
 
   function getMirrors() {
     const custom = Platform.store.getJSON(LS_MIRRORS, null);
@@ -114,6 +117,9 @@
       message: newer ? `发现新版本 v${manifest.version}` : `当前已是最新版本 v${local}`
     };
     render();
+    if (newer && silent && autoEnabled()) {
+      setTimeout(() => { if (status.state === 'available') download(true); }, 400);
+    }
     if (!silent && global.Toast) global.Toast(status.message);
     return manifest;
   }
@@ -134,7 +140,8 @@
     return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
-  async function download() {
+  async function download(auto) {
+    if (status.state === 'downloading') return;
     if (!current) return global.Toast && global.Toast('请先检查更新');
     const mirrors = await orderedMirrors();
     if (!mirrors.length) {
@@ -144,7 +151,8 @@
     /* APK 原生端：把镜像列表交给原生插件执行多镜像下载、校验与安装 */
     if (Platform.isNative && global.YiqiNative && typeof global.YiqiNative.downloadAndInstall === 'function') {
       try {
-        status = { state: 'downloading', mirror: '原生下载中', percent: 0, message: '正在通过镜像下载…' };
+        status = { state: 'downloading', mirror: '原生下载中', percent: 0,
+          message: auto ? '发现新版本，正在自动通过镜像下载…' : '正在通过镜像下载…' };
         render();
         const urls = mirrors.map(m => m.url);
         await global.YiqiNative.downloadAndInstall({
@@ -212,6 +220,7 @@
   }
 
   function render() {
+    notify();
     const body = document.getElementById('updater-body');
     if (!body) return;
     const mirrors = getMirrors();
@@ -232,7 +241,11 @@
     html += `<div class="upd-actions">
       <button class="btn" id="btn-upd-check">检查更新</button>
       ${current && cmpVersion(current.version, local) > 0 ? '<button class="btn primary" id="btn-upd-download">下载并安装</button>' : ''}
-    </div>`;
+    </div>
+    <label class="field-label" style="margin-top:10px;display:flex;align-items:center;gap:8px;cursor:pointer">
+      <input type="checkbox" id="chk-auto-update" ${autoEnabled() ? 'checked' : ''}>
+      发现新版本时自动走镜像下载安装包
+    </label>`;
     html += `<label class="field-label" style="margin-top:12px">下载镜像（可配置多个，自动测速与切换）</label><div class="mirror-list">`;
     html += mirrors.map((m, i) => {
       const cls = !isMirrorAvailable(m) ? 'bad' : '';
@@ -254,6 +267,8 @@
     if (chk) chk.onclick = () => check(false);
     const dl = document.getElementById('btn-upd-download');
     if (dl) dl.onclick = () => download();
+    const auto = document.getElementById('chk-auto-update');
+    if (auto) auto.onchange = () => { Platform.store.set(LS_AUTO, auto.checked ? '1' : '0'); };
     const add = document.getElementById('btn-mirror-add');
     if (add) add.onclick = () => {
       const inp = document.getElementById('input-mirror');

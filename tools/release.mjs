@@ -15,8 +15,8 @@ const doTag = args.includes('--tag');
 const apkArg = args.find(a => !a.startsWith('--') && a !== (notesIdx >= 0 ? args[notesIdx + 1] : null));
 
 const candidates = apkArg ? [apkArg] : [
+  path.join(root, 'dist', 'yunyu-yiqu.apk'),
   path.join(root, 'dist', '云屿弈趣.apk'),
-  path.join(root, 'dist', 'yiqi.apk'),
   path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release-unsigned.apk'),
   path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
 ];
@@ -42,7 +42,7 @@ const manifest = {
   minAndroid: 8,
   publishedAt: new Date().toISOString().slice(0, 10),
   notes: notes || old.notes || '',
-  apk: { name: `yunyu-yiqi-${version}.apk`, size: buf.length, sha256 }
+  apk: { name: `yunyu-yiqu-${version}.apk`, size: buf.length, sha256 }
 };
 fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');

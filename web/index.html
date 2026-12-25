@@ -15,7 +15,7 @@
     <div class="brand">
       <span class="seal">弈</span>
       <div class="brand-text">
-        <h1>云屿 <em>弈趣</em></h1>
+        <h1>云屿 <em>弈趣</em> <span class="ver-badge" id="ver-badge" title="当前版本">v1.0.0</span></h1>
         <p id="banner-text">以棋会友，乐在方寸之间</p>
       </div>
     </div>
@@ -136,6 +136,16 @@
             <p class="size-tip" id="server-tip"></p>
           </div>
 
+          <div class="panel">
+            <div class="panel-title"><span>在线棋友</span><small id="online-count">0 人在线</small></div>
+            <p class="size-tip">点击棋友发送对弈邀请，对方接受后即自动开局。</p>
+            <div class="online-list" id="online-list"><div class="online-empty">暂未发现其他在线棋友</div></div>
+            <div class="invite-pending" id="invite-pending" hidden>
+              <span id="invite-pending-text">正在邀请…</span>
+              <button class="btn" id="btn-invite-cancel">取消</button>
+            </div>
+          </div>
+
           <div class="panel room-panel" id="room-panel">
             <div class="panel-title"><span>对局房间</span><span class="badge" id="room-badge">未开启</span></div>
             <div id="room-idle">
@@ -180,6 +190,18 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
+
+<div class="modal-overlay" id="invite-overlay" hidden>
+  <div class="modal-card">
+    <div class="modal-seal">邀</div>
+    <h3>收到对弈邀请</h3>
+    <p id="invite-detail">棋友邀请你落子对弈</p>
+    <div class="modal-actions">
+      <button class="btn primary" id="btn-invite-accept">接受邀请</button>
+      <button class="btn" id="btn-invite-decline">婉拒</button>
+    </div>
+  </div>
+</div>
 
 <script src="updater.config.js"></script>
 <script src="core/platform.js"></script>

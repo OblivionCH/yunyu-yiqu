@@ -1,4 +1,4 @@
-package club.yiqi.chess;
+package club.yunyu.yiqu;
 
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;

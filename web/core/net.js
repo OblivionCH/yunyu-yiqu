@@ -8,6 +8,8 @@
       this.retry = null;
       this.hb = null;
       this.connected = false;
+      this.clientId = null;
+      this.lastPresence = null;
       this.addresses = [];
       this.port = location.port || '3000';
       this.connect();
@@ -27,9 +29,11 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (_) { return; }
         if (msg.type === 'welcome') {
+          this.clientId = msg.clientId || msg.id || this.clientId;
           this.addresses = msg.addresses || [];
           this.port = msg.port || this.port;
         }
+        if (msg.type === 'presence') this.lastPresence = msg;
         this.handlers.forEach(fn => fn(msg));
       };
       this.ws.onclose = () => {
@@ -57,7 +61,11 @@
       }
       return false;
     }
-    onMessage(fn) { this.handlers.add(fn); return () => this.handlers.delete(fn); }
+    onMessage(fn) {
+      this.handlers.add(fn);
+      if (this.lastPresence) fn(this.lastPresence);
+      return () => this.handlers.delete(fn);
+    }
     onStatus(fn) { this.statusHandlers.add(fn); return () => this.statusHandlers.delete(fn); }
     emitStatus(s) { this.statusHandlers.forEach(fn => fn(s)); }
     lanUrl() {

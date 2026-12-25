@@ -92,7 +92,7 @@
       return Promise.reject(new Error('当前环境不支持直接安装 APK'));
     },
     appVersion() {
-      return (global.YiqiNative && global.YiqiNative.getVersion) ? global.YiqiNative.getVersion() : '1.0.0-web';
+      return (global.UPDATER_CONFIG && global.UPDATER_CONFIG.appVersion) || '1.0.0';
     }
   };
   if (global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.YiqiNative) {

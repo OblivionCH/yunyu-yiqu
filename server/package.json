@@ -1,5 +1,5 @@
 {
-  "name": "yunyu-yiqi-server",
+  "name": "yunyu-yiqu-server",
   "version": "1.0.0",
   "description": "云屿弈趣 局域网/公网 WebSocket 房间中继服务",
   "main": "index.js",

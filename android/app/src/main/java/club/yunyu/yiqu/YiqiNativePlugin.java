@@ -1,4 +1,4 @@
-package club.yiqi.chess;
+package club.yunyu.yiqu;
 
 import android.content.Context;
 import android.content.Intent;

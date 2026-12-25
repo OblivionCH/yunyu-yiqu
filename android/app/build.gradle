@@ -1,10 +1,10 @@
 apply plugin: 'com.android.application'
 
 android {
-    namespace "club.yiqi.chess"
+    namespace "club.yunyu.yiqu"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "club.yiqi.chess"
+        applicationId "club.yunyu.yiqu"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 100

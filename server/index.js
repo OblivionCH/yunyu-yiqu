@@ -1,5 +1,6 @@
 /* 云屿弈趣 — 局域网 / 公网 WebSocket 房间中继服务
  * 协议兼容原站：welcome / create / join / leave / rematch / relay / error
+ * 扩展：hello / presence / invite / invite_accept / invite_decline / invite_cancel
  * 公网预留：AUTH_TOKEN 鉴权、PROXY_PROTOCOL、协议版本字段、消息校验与限流
  */
 'use strict';
@@ -15,11 +16,12 @@ const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const WEB_ROOT = path.resolve(process.env.WEB_ROOT || path.join(__dirname, '..', 'web'));
 const AUTH_TOKEN = process.env.AUTH_TOKEN || '';           // 公网部署时设置，客户端 ws://host/ws?token=xxx
-const PROTOCOL_VERSION = 1;
+const PROTOCOL_VERSION = 2;
 const MAX_PLAYERS = 6;
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const HEARTBEAT_MS = 30000;
 const ROOM_IDLE_MS = 2 * 60 * 60 * 1000;
+const INVITE_TTL_MS = 60 * 1000;
 const GAMES = new Set(['gomoku', 'xiangqi', 'go', 'sudoku', 'jump']);
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -36,7 +38,10 @@ const MIME = {
 };
 
 const rooms = new Map();
+const clients = new Map();   // client.id -> client（在线用户目录）
+const invites = new Map();   // invite.id -> { id, from, to, game, settings, timer }
 let nextClientId = 1;
+let nextInviteId = 1;
 
 function send(ws, obj) {
   if (ws && ws.readyState === WebSocket.OPEN) {
@@ -87,13 +92,80 @@ function broadcast(room, obj, exceptSeat) {
 function leaveRoom(client) {
   const room = client.room;
   if (!room) return;
+  const seat = client.seat;
   client.room = null;
-  room.clients.delete(client.seat);
-  room.seats[client.seat] = '';
+  client.seat = -1;
+  room.clients.delete(seat);
+  room.seats[seat] = '';
   room.lastActive = Date.now();
-  broadcast(room, { type: 'peer_left', seat: client.seat });
+  broadcast(room, { type: 'peer_left', seat });
   send(client.ws, { type: 'left' });
   if (room.clients.size === 0) rooms.delete(room.code);
+  broadcastPresence();
+}
+
+/* ── 在线用户列表与邀请 ── */
+function isBusy(client) {
+  return !!(client.room || client.inviteTo || client.inviteFrom);
+}
+function presenceList() {
+  const users = [];
+  for (const c of clients.values()) {
+    users.push({
+      id: c.id,
+      name: c.name,
+      status: c.room ? 'playing' : (c.inviteTo || c.inviteFrom ? 'inviting' : 'idle'),
+      room: c.room ? c.room.code : ''
+    });
+  }
+  return users;
+}
+function broadcastPresence() {
+  const msg = { type: 'presence', users: presenceList() };
+  for (const c of clients.values()) send(c.ws, msg);
+}
+function clearInvite(inviteId, reason, notify = true) {
+  const inv = invites.get(inviteId);
+  if (!inv) return;
+  invites.delete(inviteId);
+  clearTimeout(inv.timer);
+  const from = clients.get(inv.from), to = clients.get(inv.to);
+  if (from) from.inviteTo = null;
+  if (to) to.inviteFrom = null;
+  if (notify) {
+    if (from) send(from.ws, { type: reason, id: inv.id, peerId: inv.to, peerName: to ? to.name : '' });
+    if (to) send(to.ws, { type: reason, id: inv.id, peerId: inv.from, peerName: from ? from.name : '' });
+  }
+  broadcastPresence();
+}
+function clearClientInvites(client, reason) {
+  for (const [id, inv] of invites) {
+    if (inv.from === client.id || inv.to === client.id) clearInvite(id, reason);
+  }
+}
+function createRoomWith(host, guest, opts) {
+  const code = makeRoomCode();
+  if (!code) { sendError(host.ws, '房间创建失败，请重试'); return; }
+  const playerCount = 2;
+  const now = Date.now();
+  const room = {
+    code,
+    game: opts.game,
+    difficulty: clampInt(opts.difficulty, 1, 3, 1),
+    goSize: [9, 13, 19].includes(Number(opts.goSize)) ? Number(opts.goSize) : 9,
+    playerCount,
+    jumpRule: opts.jumpRule === 'adjacent' ? 'adjacent' : 'seesaw',
+    seats: ['', ''],
+    clients: new Map(),
+    createdAt: now,
+    lastActive: now
+  };
+  host.room = room; host.seat = 0; room.seats[0] = host.name; room.clients.set(0, host.ws);
+  guest.room = room; guest.seat = 1; room.seats[1] = guest.name; room.clients.set(1, guest.ws);
+  rooms.set(code, room);
+  send(host.ws, { type: 'created', room: code, seat: 0, name: host.name, opponentName: guest.name, peerOnline: true, ...roomSettings(room) });
+  send(guest.ws, { type: 'joined', room: code, seat: 1, name: guest.name, opponentName: host.name, ...roomSettings(room) });
+  broadcastPresence();
 }
 
 const server = http.createServer((req, res) => {
@@ -102,7 +174,7 @@ const server = http.createServer((req, res) => {
   catch (_) { res.writeHead(400); return res.end('Bad Request'); }
   if (pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    return res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, rooms: rooms.size, port: PORT }));
+    return res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, rooms: rooms.size, users: clients.size, port: PORT }));
   }
   if (pathname === '/config') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -130,16 +202,21 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: MAX_MESSAGE_BYTES });
 
 wss.on('connection', (ws, req) => {
-  const client = { ws, id: nextClientId++, room: null, seat: -1, name: '棋友', alive: true, lastMsg: 0, hits: 0 };
+  const client = {
+    ws, id: nextClientId++, room: null, seat: -1, name: '棋友',
+    alive: true, lastMsg: 0, hits: 0, inviteTo: null, inviteFrom: null
+  };
   if (AUTH_TOKEN) {
     const token = new URL(req.url, 'http://localhost').searchParams.get('token');
     if (token !== AUTH_TOKEN) { sendError(ws, '需要有效的访问令牌'); ws.close(4001); return; }
   }
-  send(ws, { type: 'welcome', id: client.id, port: PORT, protocol: PROTOCOL_VERSION, addresses: lanAddresses() });
+  clients.set(client.id, client);
+  send(ws, { type: 'welcome', id: client.id, clientId: client.id, port: PORT, protocol: PROTOCOL_VERSION, addresses: lanAddresses() });
+  broadcastPresence();
 
   ws.on('pong', () => { client.alive = true; });
-  ws.on('close', () => leaveRoom(client));
-  ws.on('error', () => leaveRoom(client));
+  ws.on('close', () => disconnect(client));
+  ws.on('error', () => disconnect(client));
   ws.on('message', raw => {
     const now = Date.now();
     if (now - client.lastMsg < 30 && ++client.hits > 40) { sendError(ws, '操作过于频繁'); return; }
@@ -154,8 +231,77 @@ wss.on('connection', (ws, req) => {
         send(ws, { type: 'pong', t: msg.t });
         break;
 
+      case 'hello': {
+        const name = cleanName(msg.name);
+        if (name !== client.name) {
+          client.name = name;
+          for (const [seat, peerWs] of (client.room ? client.room.clients : [])) {
+            if (seat !== client.seat) send(peerWs, { type: 'peer_name', seat: client.seat, name });
+          }
+          broadcastPresence();
+        }
+        send(ws, { type: 'hello', id: client.id, name: client.name });
+        send(ws, { type: 'presence', users: presenceList() });
+        break;
+      }
+
+      case 'invite': {
+        if (isBusy(client)) return sendError(ws, '你当前正在对局或有待处理的邀请');
+        const to = clients.get(Number(msg.to));
+        if (!to || to.id === client.id) return sendError(ws, '对方已离线');
+        if (isBusy(to)) return sendError(ws, '对方正在对弈或有待处理的邀请');
+        if (!GAMES.has(msg.game)) return sendError(ws, '不支持的游戏');
+        const id = nextInviteId++;
+        const settings = {
+          game: msg.game,
+          difficulty: clampInt(msg.difficulty, 1, 3, 1),
+          goSize: [9, 13, 19].includes(Number(msg.goSize)) ? Number(msg.goSize) : 9,
+          jumpRule: msg.jumpRule === 'adjacent' ? 'adjacent' : 'seesaw'
+        };
+        client.name = cleanName(msg.name || client.name);
+        client.inviteTo = id;
+        to.inviteFrom = id;
+        const timer = setTimeout(() => clearInvite(id, 'invite_expired'), INVITE_TTL_MS);
+        invites.set(id, { id, from: client.id, to: to.id, settings, timer });
+        send(client.ws, { type: 'invite_sent', id, to: to.id, toName: to.name, ...settings });
+        send(to.ws, { type: 'invite', id, from: client.id, fromName: client.name, ...settings });
+        broadcastPresence();
+        break;
+      }
+
+      case 'invite_accept': {
+        const inv = invites.get(Number(msg.id));
+        if (!inv || inv.to !== client.id) return sendError(ws, '邀请已失效');
+        const host = clients.get(inv.from);
+        if (!host || host.ws.readyState !== WebSocket.OPEN) { clearInvite(inv.id, 'invite_expired'); return; }
+        const hostBusy = !!(host.room || (host.inviteTo && host.inviteTo !== inv.id));
+        const guestBusy = !!(client.room || (client.inviteFrom && client.inviteFrom !== inv.id));
+        if (hostBusy || guestBusy) { clearInvite(inv.id, 'invite_declined'); return sendError(ws, '双方状态已变化，无法开局'); }
+        invites.delete(inv.id);
+        clearTimeout(inv.timer);
+        host.inviteTo = null;
+        client.inviteFrom = null;
+        createRoomWith(host, client, inv.settings);
+        break;
+      }
+
+      case 'invite_decline': {
+        const inv = invites.get(Number(msg.id));
+        if (!inv || inv.to !== client.id) return;
+        clearInvite(inv.id, 'invite_declined');
+        break;
+      }
+
+      case 'invite_cancel': {
+        const inv = invites.get(Number(msg.id));
+        if (!inv || inv.from !== client.id) return;
+        clearInvite(inv.id, 'invite_cancelled');
+        break;
+      }
+
       case 'create': {
         leaveRoom(client);
+        clearClientInvites(client, 'invite_cancelled');
         if (!GAMES.has(msg.game)) return sendError(ws, '不支持的游戏');
         const code = makeRoomCode();
         if (!code) return sendError(ws, '房间创建失败，请重试');
@@ -179,11 +325,13 @@ wss.on('connection', (ws, req) => {
         room.clients.set(0, ws);
         rooms.set(code, room);
         send(ws, { type: 'created', room: code, seat: 0, name: client.name, ...roomSettings(room) });
+        broadcastPresence();
         break;
       }
 
       case 'join': {
         leaveRoom(client);
+        clearClientInvites(client, 'invite_cancelled');
         const code = String(msg.room || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
         const room = rooms.get(code);
         if (!room) return sendError(ws, '房间不存在，请确认房间号');
@@ -200,6 +348,7 @@ wss.on('connection', (ws, req) => {
         broadcast(room, {
           type: 'peer_joined', seat, opponentName: client.name, ...roomSettings(room)
         }, seat);
+        broadcastPresence();
         break;
       }
 
@@ -246,6 +395,13 @@ wss.on('connection', (ws, req) => {
   });
 });
 
+function disconnect(client) {
+  clearClientInvites(client, 'invite_cancelled');
+  leaveRoom(client);
+  clients.delete(client.id);
+  broadcastPresence();
+}
+
 const heartbeat = setInterval(() => {
   const now = Date.now();
   for (const ws of wss.clients) {
@@ -263,10 +419,10 @@ const heartbeat = setInterval(() => {
 wss.on('connection', ws => { ws._clientAlive = true; ws.on('pong', () => { ws._clientAlive = true; }); });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[yiqi] Web + WebSocket 已启动: http://${HOST}:${PORT}`);
-  console.log(`[yiqi] 静态目录: ${WEB_ROOT}`);
-  console.log(`[yiqi] 局域网地址: ${lanAddresses().map(a => a.address).join(', ')}`);
-  if (AUTH_TOKEN) console.log('[yiqi] 鉴权已开启（公网模式）');
+  console.log(`[yunyu-yiqu] Web + WebSocket 已启动: http://${HOST}:${PORT}`);
+  console.log(`[yunyu-yiqu] 静态目录: ${WEB_ROOT}`);
+  console.log(`[yunyu-yiqu] 局域网地址: ${lanAddresses().map(a => a.address).join(', ')}`);
+  if (AUTH_TOKEN) console.log('[yunyu-yiqu] 鉴权已开启（公网模式）');
 });
 
 process.on('SIGINT', () => { clearInterval(heartbeat); wss.close(); server.close(() => process.exit(0)); });
