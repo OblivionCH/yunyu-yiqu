@@ -599,11 +599,7 @@
   });
 
   /* ── 在线棋友与邀请 ── */
-  function renderOnlineList() {
-    const host = $('online-list');
-    if (!host) return;
-    const others = state.onlineUsers.filter(u => u.id !== Net.clientId);
-    $('online-count').textContent = `${state.onlineUsers.length} 人在线`;
+  function userListHtml(others) {
     if (!others.length) {
       const lobby = Platform.lobbyInfo();
       const empty = !Net.connected
@@ -611,11 +607,10 @@
         : (Platform.isNative && lobby
           ? '暂未发现其他在线棋友 · 请确认好友也打开了「云屿弈趣」，且两台设备连接同一 Wi-Fi 或同一手机热点'
           : '暂未发现其他在线棋友');
-      host.innerHTML = '<div class="online-empty">' + empty + '</div>';
-      return;
+      return '<div class="online-empty">' + empty + '</div>';
     }
     const gameName = meta().title;
-    host.innerHTML = others.map(u => {
+    return others.map(u => {
       const busy = u.status !== 'idle';
       const label = u.status === 'playing' ? '对弈中' : (u.status === 'inviting' ? '邀请中' : '空闲 · 可邀请');
       return `<button class="online-item" data-uid="${u.id}" ${busy ? 'disabled' : ''}>
@@ -624,10 +619,52 @@
         <span class="st${busy ? ' busy' : ''}">${label}</span>
       </button>`;
     }).join('');
+  }
+  function bindUserList(host) {
     host.querySelectorAll('.online-item:not(:disabled)').forEach(btn => {
-      btn.onclick = () => sendInvite(Number(btn.dataset.uid));
+      btn.onclick = () => { sendInvite(Number(btn.dataset.uid)); closeLobbyPop(); };
     });
   }
+  function renderOnlineList() {
+    const others = state.onlineUsers.filter(u => u.id !== Net.clientId);
+    const html = userListHtml(others);
+    const host = $('online-list');
+    if (host) { host.innerHTML = html; bindUserList(host); }
+    $('online-count').textContent = `${state.onlineUsers.length} 人在线`;
+    /* 悬浮挂件：角标人数 + 弹出列表同步刷新 */
+    const fab = $('lobby-fab');
+    if (fab) {
+      fab.hidden = !Net.connected;
+      const badge = $('fab-badge');
+      badge.hidden = !others.length;
+      badge.textContent = String(others.length);
+      fab.classList.toggle('has-invite', !!state.incomingInvite);
+    }
+    const popList = $('lobby-pop-list');
+    if (popList && !$('lobby-pop').hidden) {
+      popList.innerHTML = html;
+      bindUserList(popList);
+      $('lobby-pop-count').textContent = `${state.onlineUsers.length} 人在线`;
+      $('lobby-pop-tip').hidden = !!others.length;
+    }
+  }
+  /* 挂件弹出面板 */
+  function toggleLobbyPop() {
+    const pop = $('lobby-pop');
+    if (pop.hidden) {
+      pop.hidden = false;
+      renderOnlineList();
+      Platform.vibrate(10);
+    } else closeLobbyPop();
+  }
+  function closeLobbyPop() { $('lobby-pop').hidden = true; }
+  $('lobby-fab').addEventListener('click', e => { e.stopPropagation(); toggleLobbyPop(); });
+  $('lobby-pop-close').addEventListener('click', closeLobbyPop);
+  $('lobby-pop').addEventListener('click', e => e.stopPropagation());
+  document.addEventListener('click', e => {
+    const pop = $('lobby-pop');
+    if (!pop.hidden && !pop.contains(e.target) && !$('lobby-fab').contains(e.target)) closeLobbyPop();
+  });
   function sendInvite(to) {
     if (!Net.connected) return toast('服务未连接，请检查服务器地址');
     if (state.room) return toast('请先退出当前房间');
@@ -651,10 +688,15 @@
     $('invite-detail').textContent = `${msg.fromName} 邀请你进行「${title}」两人对弈（难度 ${msg.difficulty || 1}）`;
     $('btn-invite-accept').hidden = !!state.room;
     $('invite-overlay').hidden = false;
+    renderOnlineList();
+    try { Sound.hint(); setTimeout(() => Sound.hint(), 350); } catch (_) {}
+    Platform.vibrate([120, 80, 120]);
+    toast(`${msg.fromName} 邀请你对弈「${title}」`);
   }
   function hideIncomingInvite() {
     state.incomingInvite = null;
     $('invite-overlay').hidden = true;
+    renderOnlineList();
   }
   $('btn-invite-accept').onclick = () => {
     const inv = state.incomingInvite;

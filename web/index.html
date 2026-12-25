@@ -209,6 +209,20 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<!-- 在线棋友悬浮挂件：角标显示在线人数，点击展开列表直接邀请 -->
+<button type="button" class="lobby-fab" id="lobby-fab" hidden title="在线棋友" aria-label="在线棋友">
+  <span class="fab-icon">👥</span>
+  <b class="fab-badge" id="fab-badge" hidden>0</b>
+</button>
+<div class="lobby-pop" id="lobby-pop" hidden>
+  <div class="lobby-pop-head">
+    <span>在线棋友 <b id="lobby-pop-count">0 人</b></span>
+    <button type="button" class="pop-close" id="lobby-pop-close" aria-label="关闭">✕</button>
+  </div>
+  <p class="lobby-pop-tip" id="lobby-pop-tip">同一 Wi-Fi / 热点下打开游戏的设备会自动出现在这里。</p>
+  <div class="lobby-pop-list" id="lobby-pop-list"><div class="online-empty">正在寻找附近棋友…</div></div>
+</div>
+
 <div class="modal-overlay" id="invite-overlay" hidden>
   <div class="modal-card">
     <div class="modal-seal">邀</div>

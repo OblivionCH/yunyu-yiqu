@@ -63,7 +63,7 @@
       if (this.pollBusy || !Platform.isNative) return null;
       this.pollBusy = true;
       try {
-        const res = await Platform.pollLobby({ force: !!forceNow || !this.connected });
+        const res = await Platform.pollLobby({ force: !!forceNow || !this.connected, connected: this.connected });
         if (!res || !res.host) { this.emitStatus('offline'); return null; }
         if (res.changed) {
           this.connectToHost(res.host, res.key);

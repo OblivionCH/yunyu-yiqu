@@ -134,7 +134,7 @@ function waitHealth(url, timeoutMs) {
   await call('Page.addScriptToEvaluateOnNewDocument', {
     source: `
       window.__peers = [];
-      window.__lanInfo = { port: ${SELF_PORT}, discoveryPort: 3001, deviceId: 'ffff0000', name: '我的平板', lanIp: '192.168.1.5', running: true };
+      window.__lanInfo = { port: ${SELF_PORT}, discoveryPort: 3001, deviceId: 'ffff0000', name: '我的平板', lanIp: '127.0.0.1', running: true };
       window.Capacitor = {
         isNativePlatform: function () { return true; },
         Plugins: {

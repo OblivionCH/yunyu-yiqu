@@ -51,6 +51,86 @@
   let candidateHits = 0;
   let lobbyPinned = false;
 
+  /* ── HTTP 单播子网扫描兜底 ──
+   * 部分路由器会过滤 UDP 广播，电脑防火墙也可能拦掉入站探测包；但只要手动地址能连上，
+   * 单播 TCP 就是通的。用本机 lanIp 推导 /24 子网，并发探测各主机 3000 端口的 /health，
+   * 识别电脑棋社（app=yunyu-yiqu 且 embedded=false）注入候选参与正常选举。
+   * 已知主机只做轻量探活刷新；完整子网扫描按 20s 节流（手动扫描立即触发）。 */
+  const HTTP_SCAN_INTERVAL_MS = 20000;
+  let httpPeers = new Map();          // 'ip:port' -> { host, port, name, expires }
+  let httpScanAt = 0;
+  let httpScanPromise = null;
+
+  function subnetHosts(lanIp) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(lanIp || ''));
+    if (!m || m[1] === '127' || Number(m[4]) === 0 || Number(m[4]) === 255) return [];
+    const base = m[1] + '.' + m[2] + '.' + m[3] + '.';
+    const me = base + m[4];
+    const hosts = [];
+    for (let i = 1; i <= 254; i++) { const h = base + i; if (h !== me) hosts.push(h); }
+    return hosts;
+  }
+
+  function probeDesktop(ip, timeoutMs) {
+    return new Promise(resolve => {
+      let done = false;
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const finish = v => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+      const timer = setTimeout(() => { if (ctl) ctl.abort(); finish(null); }, timeoutMs);
+      fetch('http://' + ip + ':3000/health', { cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(r => r.ok ? r.json() : null)
+        .then(j => {
+          if (j && j.ok && j.app === 'yunyu-yiqu' && !j.embedded) {
+            finish({ host: ip, port: Number(j.port) || 3000, name: String(j.name || '') });
+          } else finish(null);
+        })
+        .catch(() => finish(null));
+    });
+  }
+
+  /* 已知电脑棋社轻量探活：命中刷新 TTL，失联移除（选举自动回落） */
+  async function probeKnownHttpPeers() {
+    if (!httpPeers.size) return;
+    await Promise.all([...httpPeers.entries()].map(async ([k, p]) => {
+      const r = await probeDesktop(p.host, 900);
+      if (r) p.expires = Date.now() + HTTP_SCAN_INTERVAL_MS * 3;
+      else httpPeers.delete(k);
+    }));
+  }
+
+  async function scanHttpSubnet() {
+    const info = await ensureLanInfo();
+    const hosts = subnetHosts(info && info.lanIp);
+    const found = [];
+    for (let i = 0; i < hosts.length; i += 40) {
+      const rs = await Promise.all(hosts.slice(i, i + 40).map(h => probeDesktop(h, 400)));
+      for (const r of rs) if (r) found.push(r);
+      if (found.length) break;   // 通常局域网内至多一台电脑棋社，命中即停
+    }
+    httpScanAt = Date.now();
+    const exp = Date.now() + HTTP_SCAN_INTERVAL_MS * 3;
+    for (const r of found) httpPeers.set(r.host + ':' + r.port, Object.assign({ expires: exp }, r));
+    return found;
+  }
+
+  async function ensureHttpPeers(minGapMs) {
+    if (httpPeers.size) { await probeKnownHttpPeers(); return; }
+    if (Date.now() - httpScanAt < (minGapMs || HTTP_SCAN_INTERVAL_MS)) return;
+    if (httpScanPromise) return httpScanPromise;
+    httpScanPromise = scanHttpSubnet().finally(() => { httpScanPromise = null; });
+    await httpScanPromise;
+  }
+
+  function httpPeerList() {
+    const now = Date.now();
+    const out = [];
+    for (const [k, p] of httpPeers) {
+      if (p.expires < now) { httpPeers.delete(k); continue; }
+      out.push({ host: p.host, port: p.port, name: p.name, deviceId: '', embedded: false, desktop: true });
+    }
+    return out;
+  }
+
   function nativePlugin() {
     return global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.YiqiNative;
   }
@@ -145,8 +225,10 @@
 
   function buildCandidates(info, peerList) {
     const list = [];
+    const seen = new Set();
+    const push = c => { if (c && !seen.has(c.host)) { seen.add(c.host); list.push(c); } };
     if (info) {
-      list.push({
+      push({
         host: '127.0.0.1:' + info.port, ip: '127.0.0.1', port: info.port,
         deviceId: info.deviceId || '', embedded: true, desktop: false, isSelf: true,
         name: info.name || '本机'
@@ -157,7 +239,7 @@
       const port = Number(p.port) || 3000;
       if (p.embedded && info && p.deviceId && p.deviceId === info.deviceId) return;   // 自己
       if (p.host === '127.0.0.1' && info && port === info.port) return;              // 自己（回环）
-      list.push({
+      push({
         host: p.host + ':' + port, ip: p.host, port,
         deviceId: String(p.deviceId || ''), embedded: !!p.embedded,
         desktop: !p.embedded || !p.deviceId, isSelf: false,
@@ -190,10 +272,23 @@
   async function pollLobby(opts) {
     const info = await ensureLanInfo();
     if (!info) return null;
-    const peers = await fetchPeers();
-    const desired = chooseLobbyHost(buildCandidates(info, peers));
-    if (!desired) return null;
+    /* 已知电脑棋社探活（连着时刷新，失联移除让选举自动回落） */
+    await probeKnownHttpPeers();
+    let peers = (await fetchPeers()).concat(httpPeerList());
+    let desired = chooseLobbyHost(buildCandidates(info, peers));
     const force = !!(opts && opts.force);
+    /* UDP 一无所获（选到本机）且不在房间时：HTTP 单播扫描兜底找电脑棋社。
+     * 手动「扫描附近棋友」立即触发；平时每 20s 静默扫一次，扫到后自动把大厅迁到电脑棋社。 */
+    if (desired && desired.isSelf && !lobbyPinned) {
+      const cooldown = opts && opts.connected === false ? 8000   // 未连上任何大厅：较快重扫以恢复连接
+        : (force ? 3000 : HTTP_SCAN_INTERVAL_MS);                // 已在线：20s 静默扫描一次
+      if (Date.now() - httpScanAt >= cooldown) {
+        await ensureHttpPeers(cooldown);
+        peers = (await fetchPeers()).concat(httpPeerList());
+        desired = chooseLobbyHost(buildCandidates(info, peers));
+      }
+    }
+    if (!desired) return null;
     if (!electedHost) {
       setElected(desired);
       return { host: electedHost, key: lobbyKey(electedHost), changed: true, first: true };

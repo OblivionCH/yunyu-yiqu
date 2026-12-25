@@ -176,8 +176,13 @@ const server = http.createServer((req, res) => {
   try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); }
   catch (_) { res.writeHead(400); return res.end('Bad Request'); }
   if (pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    return res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, rooms: rooms.size, users: clients.size, port: PORT, discoveryPort: DISCOVERY_PORT }));
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
+    /* app/embedded/desktop/name 供手机端 HTTP 单播子网扫描识别「电脑棋社」（UDP 广播被路由器
+     * 过滤或电脑防火墙拦入站探测时的兜底发现通道，见 web/core/platform.js scanHttpSubnet） */
+    return res.end(JSON.stringify({ ok: true, app: 'yunyu-yiqu', embedded: false, desktop: true,
+      name: os.hostname() || '电脑棋社', protocol: PROTOCOL_VERSION, rooms: rooms.size,
+      users: clients.size, port: PORT, discoveryPort: DISCOVERY_PORT }));
   }
   if (pathname === '/config') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
