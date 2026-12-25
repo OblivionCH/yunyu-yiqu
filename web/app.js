@@ -789,6 +789,7 @@
       ensureName();
       Net.send({ type: 'hello', name: state.name });
       updateChrome();
+      syncMchubBase();
     } else {
       state.onlineUsers = [];
       state.outgoingInvite = null;
@@ -1024,8 +1025,77 @@
     badge.onclick = hasNew ? () => openDrawer('app') : null;
     badge.title = hasNew ? '发现新版本，点击前往下载安装' : '当前版本';
   }
-  window.onUpdateStatus = (st, manifest) => applyVersionBadge(manifest);
+
+  /* ── 新版本提醒横幅：发现可升级 → 顶部滑入，一键升级，下载进度实时可见 ── */
+  const LS_UPD_DISMISS = 'yiqi_upd_dismissed';
+  let updToastShownFor = '';
+  function renderUpdateBanner(st, manifest) {
+    const box = $('upd-banner');
+    if (!box) return;
+    const ver = manifest && manifest.version ? manifest.version : '';
+    const newer = !!(ver && cmpVer(ver, Platform.appVersion()) > 0);
+    const dismissed = Platform.store.get(LS_UPD_DISMISS, '');
+    if (st && st.state === 'downloading') {
+      box.hidden = false;
+      $('ub-icon').textContent = '⇣';
+      $('ub-title').textContent = `正在下载 v${ver} ${st.percent}%`;
+      $('ub-note').textContent = st.message || '';
+      $('ub-progress').hidden = false;
+      $('ub-bar').style.width = (st.percent || 0) + '%';
+      $('ub-action').hidden = true;
+      $('ub-close').hidden = false;
+    } else if (st && st.state === 'done') {
+      box.hidden = false;
+      $('ub-icon').textContent = '✓';
+      $('ub-title').textContent = ver ? `v${ver} 下载完成` : '下载完成';
+      $('ub-note').textContent = st.message || '安装包已就绪';
+      $('ub-progress').hidden = true;
+      $('ub-action').hidden = true;
+      $('ub-close').hidden = false;
+    } else if (newer && dismissed !== ver) {
+      box.hidden = false;
+      $('ub-icon').textContent = '⬆';
+      $('ub-title').textContent = `发现新版本 v${ver}`;
+      $('ub-note').textContent = (manifest.notes || '优化体验，建议升级').split('\n')[0];
+      $('ub-progress').hidden = true;
+      $('ub-action').hidden = false;
+      $('ub-close').hidden = false;
+      if (updToastShownFor !== ver) {
+        updToastShownFor = ver;
+        toast(`发现新版本 v${ver}，可一键升级`);
+      }
+    } else {
+      box.hidden = true;
+    }
+  }
+  $('ub-action').addEventListener('click', () => { if (window.Updater) Updater.download(); });
+  $('ub-close').addEventListener('click', () => {
+    $('upd-banner').hidden = true;
+    const ver = window.Updater && Updater.latestVersion ? Updater.latestVersion() : '';
+    if (ver) Platform.store.set(LS_UPD_DISMISS, ver);
+  });
+
+  /* 联机层发现棋社后，同一台电脑若开着云屿软件中心（8787），把它作为升级的首选更新源 */
+  function lanMchubBase() {
+    let host = '';
+    try {
+      const u = Net.status && Net.status.url;
+      if (u) host = new URL(u.replace(/^ws/, 'http')).host;
+    } catch (_) {}
+    if (!host) { const cfg = Platform.getServerConfig(); if (cfg) host = cfg.host; }
+    if (!host) return '';
+    if (Platform.isNative && (/^localhost|^(127|0)\./.test(host))) return '';
+    const ip = host.split(':')[0];
+    return ip ? 'http://' + ip + ':8787' : '';
+  }
+  function syncMchubBase() {
+    const base = lanMchubBase();
+    if (base && window.Updater && Updater.setLanBase) Updater.setLanBase(base);
+  }
+
+  window.onUpdateStatus = (st, manifest) => { applyVersionBadge(manifest); renderUpdateBanner(st, manifest); };
   applyVersionBadge(null);
+  syncMchubBase();
   Platform.refreshVersion().then(changed => {
     if (!changed) return;
     applyVersionBadge(null);

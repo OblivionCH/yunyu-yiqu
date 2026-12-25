@@ -5,16 +5,21 @@
  */
 (function (global) {
   const CFG = global.UPDATER_CONFIG || { githubRepo: '', manifestUrl: '', mirrors: [], checkOnStart: false };
+  const PKG = CFG.mchubPkg || 'club.yunyu.yiqu';
   const LS_MIRRORS = 'yiqi_mirrors';
   const LS_REPO = 'yiqi_github_repo';
   const LS_MANIFEST = 'yiqi_manifest_url';
   const LS_AUTO = 'yiqi_auto_update';
+  const LS_MCHUB_CUSTOM = 'yiqi_mchub_base';
+  const LS_MCHUB_LAST = 'yiqi_mchub_last';
   const TIMEOUT = 8000;
   const MANIFEST_TIMEOUT = 4500;
+  const MCHUB_TIMEOUT = 2500;
   const COOLDOWN = 10 * 60 * 1000;
 
   let current = null;          // 最新可用的版本清单
   let status = { state: 'idle', mirror: '', percent: 0, message: '' };
+  let lanBase = '';            // 由联机层自动学习到的软件中心地址（同一台电脑）
   const failures = new Map();  // mirrorKey -> { count, until }
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, ch =>
@@ -113,6 +118,37 @@
     finally { clearTimeout(timer); }
   }
 
+  /* 云屿软件中心（局域网）源：优先、快速、不依赖公网。
+   * 候选：联机层自动学习 > 用户自定义 > 上次成功记录 */
+  function mchubBases() {
+    const out = [];
+    for (const b of [lanBase, Platform.store.get(LS_MCHUB_CUSTOM, ''), Platform.store.get(LS_MCHUB_LAST, '')]) {
+      const u = String(b || '').trim().replace(/\/+$/, '');
+      if (/^https?:\/\//i.test(u) && !u.includes('github.com') && !out.includes(u)) out.push(u);
+    }
+    return out;
+  }
+  async function checkMchub() {
+    for (const base of mchubBases()) {
+      try {
+        const data = JSON.parse(await fetchText(base + '/api/apps/' + encodeURIComponent(PKG) + '/latest', MCHUB_TIMEOUT));
+        const d = (data && data.data) || data;
+        if (d && d.versionName && d.sha256) {
+          Platform.store.set(LS_MCHUB_LAST, base);
+          return {
+            version: d.versionName,
+            code: Number(d.versionCode) || 0,
+            notes: d.changelog || '',
+            apk: { name: d.fileName || ('yunyu-yiqu-' + d.versionName + '.apk'), size: Number(d.size) || 0, sha256: d.sha256 },
+            _mchubUrl: base + (d.url || ('/api/apps/' + encodeURIComponent(PKG) + '/download/' + d.id)),
+            _source: base + ' · 云屿软件中心'
+          };
+        }
+      } catch (_) { /* 该地址没有软件中心或不可达，尝试下一个来源 */ }
+    }
+    return null;
+  }
+
   async function check(silent) {
     if (silent && (status.state === 'downloading' || status.state === 'done')) return current;
     if (!configured()) {
@@ -123,13 +159,26 @@
     status = { state: 'checking', mirror: '', percent: 0, message: '正在读取版本清单…' };
     render();
     let manifest = null, used = '';
-    for (const src of manifestSources()) {
+    /* 0) 显式自定义清单（高级用户/测试） */
+    const explicit = Platform.store.get(LS_MANIFEST, '');
+    if (explicit && explicit !== rawManifest()) {
       try {
-        const data = JSON.parse(await fetchText(src, MANIFEST_TIMEOUT));
-        if (data && data.version && data.apk && data.apk.name && data.apk.sha256) {
-          manifest = data; used = src; break;
-        }
+        const data = JSON.parse(await fetchText(explicit, MANIFEST_TIMEOUT));
+        if (data && data.version && data.apk && data.apk.name && data.apk.sha256) { manifest = data; used = explicit; }
       } catch (_) {}
+    }
+    /* 1) 局域网云屿软件中心；2) GitHub 镜像清单；3) raw 兜底 */
+    if (!manifest) manifest = await checkMchub();
+    if (manifest) used = manifest._source || used;
+    if (!manifest) {
+      for (const src of manifestSources()) {
+        try {
+          const data = JSON.parse(await fetchText(src, MANIFEST_TIMEOUT));
+          if (data && data.version && data.apk && data.apk.name && data.apk.sha256) {
+            manifest = data; used = src; break;
+          }
+        } catch (_) {}
+      }
     }
     if (!manifest) {
       status = { state: 'error', mirror: '', percent: 0, message: '暂时无法获取版本清单（离线或镜像不可用）' };
@@ -176,18 +225,21 @@
     if (status.state === 'downloading') return;
     if (!current) return global.Toast && global.Toast('请先检查更新');
     const mirrors = await orderedMirrors();
-    if (!mirrors.length) {
+    /* 软件中心直链最可靠（同一局域网内），排在所有镜像之前 */
+    const mchubMirror = current._mchubUrl ? [{ name: '云屿软件中心', url: current._mchubUrl }] : [];
+    const allMirrors = [...mchubMirror, ...mirrors];
+    if (!allMirrors.length) {
       status = { state: 'error', mirror: '', percent: 0, message: '没有可用的下载镜像，请检查或添加镜像地址' };
       render(); return;
     }
     /* APK 原生端：把镜像列表交给原生插件执行多镜像下载、校验与安装 */
     if (Platform.isNative && global.YiqiNative && typeof global.YiqiNative.downloadAndInstall === 'function') {
       try {
-        status = { state: 'downloading', mirror: mirrors[0].name, percent: 0,
+        status = { state: 'downloading', mirror: allMirrors[0].name, percent: 0,
           message: auto ? '发现新版本，正在自动通过镜像下载…' : '正在通过镜像下载…' };
         render();
         await global.YiqiNative.downloadAndInstall({
-          urls: mirrors.map(m => m.url), sha256: current.apk.sha256, size: current.apk.size || 0,
+          urls: allMirrors.map(m => m.url), sha256: current.apk.sha256, size: current.apk.size || 0,
           fileName: current.apk.name, version: current.version
         });
         status = { state: 'done', mirror: '', percent: 100, message: '下载校验通过，已调起系统安装' };
@@ -200,7 +252,7 @@
     }
     /* Web 端：逐个镜像尝试，流式下载 + SHA-256 校验 */
     let lastErr = '';
-    for (const m of mirrors) {
+    for (const m of allMirrors) {
       status = { state: 'downloading', mirror: m.name, percent: 0, message: '正在从 ' + m.name + ' 下载…' };
       render();
       try {
@@ -257,6 +309,8 @@
     const mirrors = getMirrors();
     const local = Platform.appVersion().replace(/^v/, '');
     let html = `<div class="upd-row"><span>当前版本</span><b>v${esc(local)}</b></div>`;
+    const mchubBase = lanBase || Platform.store.get(LS_MCHUB_CUSTOM, '') || Platform.store.get(LS_MCHUB_LAST, '');
+    if (mchubBase) html += `<div class="upd-row"><span>云屿软件中心（局域网）</span><b style="word-break:break-all;text-align:right">${esc(mchubBase.replace(/^https?:\/\//, ''))}</b></div>`;
     if (!configured()) html += `<p class="size-tip">升级清单由 GitHub 维护，下载走下方镜像站。填写你的 GitHub 仓库后即可检查更新。</p>`;
     if (current) {
       html += `<div class="upd-row"><span>最新版本</span><b>v${esc(current.version)}</b></div>`;
@@ -333,6 +387,15 @@
     },
     refresh() { render(); },
     check, download, getMirrors,
+    latestVersion() { return current && current.version ? current.version : ''; },
+    /* 联机层发现棋社后，把同一台电脑上的软件中心地址告诉升级模块；
+     * 若此前检查失败，立即静默重试一次（公网不可达时软件中心往往可达） */
+    setLanBase(url) {
+      const u = String(url || '').trim().replace(/\/+$/, '');
+      if (!/^https?:\/\//i.test(u) || u.includes('github.com') || u === lanBase) return;
+      lanBase = u;
+      if (status.state === 'error' || status.state === 'idle') setTimeout(() => check(true), 300);
+    },
     addMirror(url) {
       const list = getMirrors(); list.push({ name: '自定义镜像', url }); saveMirrors(list); render();
     }
