@@ -25,14 +25,37 @@ def font(size):
     return ImageFont.truetype(FONT, size)
 
 
+def gradient_rounded(size, radius_ratio, top, bottom, l=None, t=None, r=None, b=None):
+    """在整幅画布上生成垂直渐变，并用圆角矩形裁剪；用于印章底色"""
+    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    grad = Image.new('RGBA', (size, size))
+    gd = ImageDraw.Draw(grad)
+    for y in range(size):
+        k = y / max(1, size - 1)
+        c = tuple(int(top[i] + (bottom[i] - top[i]) * k) for i in range(3)) + (255,)
+        gd.line([(0, y), (size, y)], fill=c)
+    mask = Image.new('L', (size, size), 0)
+    md = ImageDraw.Draw(mask)
+    md.rounded_rectangle((l or 0, t or 0, r or size, b or size), radius=int(size * radius_ratio), fill=255)
+    img.paste(grad, (0, 0), mask)
+    return img
+
+
 def full_icon(size, round_mask=False):
     S = size * 4
-    img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    img = gradient_rounded(S, 0.22, (204, 83, 64), (140, 44, 32))
     d = ImageDraw.Draw(img)
     if round_mask:
-        d.ellipse((0, 0, S, S), fill=RED)
+        mask = Image.new('L', (S, S), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, S, S), fill=255)
+        base = img
+        img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+        img.paste(base, (0, 0), mask)
+        d = ImageDraw.Draw(img)
+        d.ellipse((0, 0, S, S), outline=(255, 248, 239, 130), width=max(2, S // 110))
     else:
-        d.rounded_rectangle((0, 0, S, S), radius=int(S * 0.22), fill=RED)
+        d.rounded_rectangle((0, 0, S, S), radius=int(S * 0.22), fill=None,
+                            outline=(255, 248, 239, 150), width=max(2, S // 90))
     pad = int(S * 0.14)
     d.rounded_rectangle((pad, pad, S - pad, S - pad), radius=int(S * 0.10),
                         outline=(255, 248, 239, 150), width=max(2, S // 90))
@@ -44,16 +67,31 @@ def full_icon(size, round_mask=False):
 
 
 def foreground(size):
+    """自适应图标前景：烘焙实底（纸色渐变 + 细环），中央为红色印章「弈」。
+    安全区约为画布的 61% 直径圆，印章对角线必须落在其内，故边长取 0.52。"""
+    from PIL import ImageFilter
     S = size * 4
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    pad = int(S * 0.20)
-    d.rounded_rectangle((pad, pad, S - pad, S - pad), radius=int(S * 0.08),
-                        outline=(255, 248, 239, 190), width=max(2, S // 90))
-    f = font(int(S * 0.40))
-    box = d.textbbox((0, 0), '弈', font=f)
-    tw, th = box[2] - box[0], box[3] - box[1]
-    d.text(((S - tw) / 2 - box[0], (S - th) / 2 - box[1] - S * 0.015), '弈', font=f, fill=WHITE)
+    # 纸色渐变铺满整个画布（自适应图标的可见区域全部有底色，不再透明）
+    for y in range(S):
+        k = y / max(1, S - 1)
+        c = (int(246 + (227 - 246) * k), int(239 + (213 - 239) * k), int(222 + (188 - 222) * k), 255)
+        d.line([(0, y), (S, y)], fill=c)
+    # 青绿氛围环，呼应站点配色
+    d.ellipse((S * 0.06, S * 0.06, S * 0.94, S * 0.94),
+              outline=(46, 107, 86, 60), width=max(2, S // 100))
+    # 印章投影
+    side = int(S * 0.52)
+    shadow = Image.new('RGBA', (side, side), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow)
+    sd.rounded_rectangle((int(side * 0.05), int(side * 0.09), side - int(side * 0.03), side - int(side * 0.01)),
+                         radius=int(side * 0.22), fill=(96, 62, 34, 100))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(side * 0.045))
+    pos = ((S - side) // 2, (S - side) // 2)
+    img.alpha_composite(shadow, pos)
+    seal = full_icon(side)
+    img.alpha_composite(seal, pos)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -77,10 +115,11 @@ for name, size in DENSITIES.items():
         full_icon(size, fn == 'ic_launcher_round.png').save(os.path.join(folder, fn))
     foreground(size).save(os.path.join(folder, 'ic_launcher_foreground.png'))
 
-bg = os.path.join(RES, 'drawable', 'ic_launcher_background.xml')
+bg = os.path.join(RES, 'values', 'ic_launcher_background.xml')
+os.makedirs(os.path.dirname(bg), exist_ok=True)
 with open(bg, 'w', encoding='utf-8') as f:
-    f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android">\n'
-            '    <solid android:color="#b84434"/>\n</shape>\n')
+    f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            '    <color name="ic_launcher_background">#F3EDE1</color>\n</resources>\n')
 
 for entry in os.listdir(RES):
     if not entry.startswith('drawable'):
