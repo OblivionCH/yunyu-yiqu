@@ -1,12 +1,12 @@
 {
-  "version": "1.0.1",
-  "code": 101,
+  "version": "1.0.2",
+  "code": 102,
   "minAndroid": 8,
   "publishedAt": "2026-12-25",
-  "notes": "新增：同一 Wi-Fi 下自动发现局域网棋社并连接，联机无需再手填服务器地址（可直接「扫描局域网棋社」重试）；修复：版本号改为读取 APK 原生版本号，检查更新优先走 GitHub 镜像读取清单，点击检查更新即自动走镜像下载安装包；GitHub Actions 自动签名构建并发布 Release。",
+  "notes": "修复：允许局域网明文 WebSocket 连接（Android 9+ 默认拦截 ws:// 局域网地址，会导致手机端联机与自动发现在真机上失败）；包含 v1.0.1 的全部功能：同一 Wi-Fi 自动发现棋社免填地址、原生版本号、镜像读取清单、点击检查更新即自动经镜像下载安装包。",
   "apk": {
-    "name": "yunyu-yiqu-1.0.1.apk",
-    "size": 3200314,
-    "sha256": "cae6cfabcb515cddb49e8924b06d751f84ed3d496ede619a565b0c838a153c1f"
+    "name": "yunyu-yiqu-1.0.2.apk",
+    "size": 3200341,
+    "sha256": "9c428f570d080c94d09ac0005a9cc582ed119d083b99a5f7a515d0be928207c7"
   }
 }
