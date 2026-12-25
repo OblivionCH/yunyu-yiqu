@@ -1,11 +1,13 @@
-/* 升级配置：GitHub 仅维护版本清单；APK 下载走镜像站，不走 GitHub 直链
- * 发布新版本时只需更新 releases/version.json 并同步镜像站文件
+/* 升级配置：GitHub 维护版本清单与 Release 资产；APK 优先走镜像站下载
+ * 发布新版本：npm run bump -- 1.0.1 --notes "更新说明" → 提交并打 tag v1.0.1 → git push --tags
+ * GitHub Actions 会自动签名构建 APK、创建 Release（含 version.json）并更新 releases/version.json
  */
 window.UPDATER_CONFIG = {
-  appVersion: '1.0.0',
+  appVersion: '1.0.1',
   githubRepo: 'OblivionCH/yunyu-yiqu',
   manifestUrl: 'https://raw.githubusercontent.com/OblivionCH/yunyu-yiqu/main/releases/version.json',
   /* 占位符：{repo} {version} {tag} {file}；若模板以 / 结尾会自动补 {file}
+   * 版本清单同样优先从镜像的 releases/latest/download/version.json 读取，raw 仅作兜底
    * 可在此追加云屿资源站等自建镜像，例如：
    * { name: '云屿资源站', url: 'https://你的Tailnet地址:8787/api/apps/club.yunyu.yiqu/download/{file}' }
    */

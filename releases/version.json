@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0",
-  "code": 100,
+  "version": "1.0.1",
+  "code": 101,
   "minAndroid": 8,
   "publishedAt": "2026-12-25",
-  "notes": "云屿弈趣 v1.0.0：新增局域网在线棋友列表与邀请对弈、顶栏版本号、自动镜像下载升级；五子棋、中国象棋、围棋、数独、跳棋",
+  "notes": "新增：同一 Wi-Fi 下自动发现局域网棋社并连接，联机无需再手填服务器地址（可直接「扫描局域网棋社」重试）；修复：版本号改为读取 APK 原生版本号，检查更新优先走 GitHub 镜像读取清单，点击检查更新即自动走镜像下载安装包；GitHub Actions 自动签名构建并发布 Release。",
   "apk": {
-    "name": "yunyu-yiqu-1.0.0.apk",
-    "size": 3195955,
-    "sha256": "72b20a46f5951ce59abb6f002be49a6f6afd43eed9ed89747877b0cb53c4b64c"
+    "name": "yunyu-yiqu-1.0.1.apk",
+    "size": 3200314,
+    "sha256": "b3699c5182cd30d907206c63a5b5430e1ab2e3a29e1c08aa567e45ade9cd01f8"
   }
 }

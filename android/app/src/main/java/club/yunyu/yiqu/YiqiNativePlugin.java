@@ -2,7 +2,9 @@ package club.yunyu.yiqu;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.provider.Settings;
 import android.view.WindowManager;
@@ -14,29 +16,135 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
-/** 原生升级与安装：多镜像自动切换 + SHA-256 校验 + 系统安装 */
+/** 原生能力：局域网自动发现、多镜像升级安装、屏幕常亮 */
 @CapacitorPlugin(name = "YiqiNative")
 public class YiqiNativePlugin extends Plugin {
 
     @PluginMethod
     public void getVersion(PluginCall call) {
         try {
-            String v = getContext().getPackageManager()
-                    .getPackageInfo(getContext().getPackageName(), 0).versionName;
+            PackageInfo info = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0);
+            String v = info.versionName;
+            long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
             JSObject ret = new JSObject();
             ret.put("version", v == null ? "1.0.0" : v);
+            ret.put("code", code);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("获取版本失败", e);
         }
+    }
+
+    /* 局域网自动发现：向 UDP 3001 广播探测包，收集中继服务的应答
+     * 同一 Wi-Fi 下无需手动填写服务器地址 */
+    @PluginMethod
+    public void discoverServer(PluginCall call) {
+        int timeoutMs = Math.max(600, Math.min(6000, call.getInt("timeoutMs", 2000)));
+        int udpPort = call.getInt("port", 3001);
+        Executors.newSingleThreadExecutor().execute(() -> {
+            List<JSObject> servers = new ArrayList<>();
+            DatagramSocket socket = null;
+            WifiManager.MulticastLock lock = null;
+            try {
+                WifiManager wm = (WifiManager) getContext().getApplicationContext()
+                        .getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    lock = wm.createMulticastLock("yunyu-discovery");
+                    lock.setReferenceCounted(false);
+                    lock.acquire();
+                }
+            } catch (Exception ignored) {}
+            try {
+                socket = new DatagramSocket();
+                socket.setBroadcast(true);
+                byte[] probe = "YUNYU_YIQU_DISCOVER".getBytes(StandardCharsets.UTF_8);
+                Set<String> targets = new LinkedHashSet<>();
+                targets.add("255.255.255.255");
+                targets.add("127.0.0.1");
+                try {
+                    Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
+                    while (ifs != null && ifs.hasMoreElements()) {
+                        NetworkInterface nif = ifs.nextElement();
+                        if (!nif.isUp() || nif.isLoopback()) continue;
+                        for (InterfaceAddress ia : nif.getInterfaceAddresses()) {
+                            InetAddress b = ia.getBroadcast();
+                            if (b instanceof Inet4Address) targets.add(b.getHostAddress());
+                            InetAddress addr = ia.getAddress();
+                            if (addr instanceof Inet4Address) {
+                                String h = addr.getHostAddress();
+                                int idx = h.lastIndexOf('.');
+                                if (idx > 0) targets.add(h.substring(0, idx) + ".255");
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                for (String t : targets) {
+                    try {
+                        InetAddress dst = InetAddress.getByName(t);
+                        socket.send(new DatagramPacket(probe, probe.length, dst, udpPort));
+                    } catch (Exception ignored) {}
+                }
+                long deadline = System.currentTimeMillis() + timeoutMs;
+                Set<String> seen = new LinkedHashSet<>();
+                byte[] buf = new byte[2048];
+                while (System.currentTimeMillis() < deadline && servers.size() < 4) {
+                    int remain = (int) Math.max(80, deadline - System.currentTimeMillis());
+                    socket.setSoTimeout(Math.min(remain, 400));
+                    DatagramPacket pkt = new DatagramPacket(buf, buf.length);
+                    try {
+                        socket.receive(pkt);
+                    } catch (SocketTimeoutException te) {
+                        continue;
+                    }
+                    try {
+                        String text = new String(pkt.getData(), pkt.getOffset(), pkt.getLength(), StandardCharsets.UTF_8);
+                        JSONObject obj = new JSONObject(text);
+                        if (!"yunyu-yiqu".equals(obj.optString("app"))) continue;
+                        String host = pkt.getAddress().getHostAddress();
+                        int port = obj.optInt("port", 3000);
+                        if (!seen.add(host + ":" + port)) continue;
+                        JSObject s = new JSObject();
+                        s.put("host", host);
+                        s.put("port", port);
+                        s.put("name", obj.optString("name", ""));
+                        servers.add(s);
+                    } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (socket != null) { try { socket.close(); } catch (Exception ignored) {} }
+                if (lock != null) { try { lock.release(); } catch (Exception ignored) {} }
+            }
+            JSArray arr = new JSArray();
+            for (JSObject s : servers) arr.put(s);
+            JSObject ret = new JSObject();
+            ret.put("servers", arr);
+            runOnUi(() -> call.resolve(ret));
+        });
     }
 
     @PluginMethod

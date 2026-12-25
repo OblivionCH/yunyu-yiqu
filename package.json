@@ -1,13 +1,17 @@
 {
   "name": "yunyu-yiqu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "云屿弈趣 — 模块化棋牌小游戏集合（Web / Android APK / 后续小程序）",
   "scripts": {
     "serve": "node server/index.js",
     "test:relay": "node tools/test-relay.js",
+    "test:presence": "node tools/test-presence.js",
+    "test:discovery": "node tools/test-discovery.js",
     "test:web": "node tools/test-web.js",
-    "test": "npm run test:relay && npm run test:web",
+    "test:web:discovery": "node tools/test-discovery-ui.js",
+    "test:updater": "node tools/test-updater.js",
+    "bump": "node tools/bump-version.mjs",
     "apk": "bash tools/build-apk.sh",
     "release": "node tools/release.mjs"
   },

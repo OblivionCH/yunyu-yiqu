@@ -53,6 +53,7 @@ const check = (cond, label) => { console.log((cond ? 'OK: ' : 'FAIL: ') + label)
   await evalJS(`(() => {
     localStorage.setItem('yiqi_github_repo', 'test/yiqi');
     localStorage.setItem('yiqi_manifest_url', '${base}/version.json');
+    localStorage.setItem('yiqi_auto_update', '0');
     localStorage.setItem('yiqi_mirrors', JSON.stringify([
       { name: '故障镜像404', url: '${base}/missing/{file}' },
       { name: '校验失败镜像', url: '${base}/bad-hash/{file}' },
@@ -64,11 +65,11 @@ const check = (cond, label) => { console.log((cond ? 'OK: ' : 'FAIL: ') + label)
 
   const m = await evalJS('Updater.check(false).then(x => x && x.version)');
   check(m === '9.9.9', '从 GitHub 清单源读取版本 9.9.9');
-  await evalJS('Updater.download()');
-  await wait(1200);
+  await wait(2000);
   const text = await evalJS('document.getElementById("updater-body").innerText');
   console.log('--- updater-body ---\n' + text + '\n--------------------');
-  check(text.includes('下载校验通过') && text.includes('正常镜像'), '跳过 404 与校验失败镜像，自动切到正常镜像并通过 SHA-256 校验');
+  check(text.includes('下载校验通过') && text.includes('正常镜像'), '点击检查更新后自动走镜像下载，跳过 404 与校验失败镜像并通过 SHA-256 校验');
+  await evalJS('localStorage.removeItem("yiqi_auto_update")');
 
   ws.close(); await fetch(CDP + '/json/close/' + tab.id);
   mock.closeAllConnections && mock.closeAllConnections();

@@ -305,13 +305,19 @@
         : '创建房间，与好友实时对弈')
       : (state.mode === 'local' ? (key === 'jump' ? `${state.playerCount} 人同屏轮流 · 跳棋` : '同屏轮流 · 面对面手谈')
         : `与「${m.difficultyLabels[state.difficulty - 1]}」电脑棋手对弈`);
-    const status = Net.connected ? 'online' : (Platform.getServerConfig() ? 'offline' : 'offline');
-    $('net-label').textContent = Net.connected ? '联机在线' : (Platform.isNative && !Platform.getServerConfig() ? '未配置服务器' : '服务重连中');
-    $('net-chip').className = 'net-chip ' + status;
+    $('net-label').textContent = Net.connected ? '联机在线'
+      : (Net.status === 'discovering' ? '正在查找棋社…'
+        : (Net.status === 'unconfigured' ? '未发现局域网棋社' : '服务重连中'));
+    $('net-chip').className = 'net-chip ' + (Net.connected ? 'online' : 'offline');
     const cfg = Platform.getServerConfig();
+    const src = Platform.serverSource();
+    const srcLabel = src === 'auto' ? '局域网自动发现' : (src === 'manual' ? '手动指定'
+      : (src === 'page' ? '当前页面' : (src === 'query' ? '链接指定' : '')));
     $('server-tip').textContent = cfg
-      ? '当前服务器：' + (cfg.secure ? 'https://' : 'http://') + cfg.host + (Platform.isNative ? '' : '（Web 端可由 ?server= 覆盖）')
-      : '未配置服务器，单机游戏可正常使用；联机请填写局域网 IP 或公网域名。';
+      ? '服务器：' + (cfg.secure ? 'https://' : 'http://') + cfg.host + (srcLabel ? ' · ' + srcLabel : '')
+      : (Platform.isNative
+        ? '暂未发现局域网棋社：请确认手机与棋社主机在同一 Wi-Fi，且主机已启动棋社服务（电脑运行 server/index.js）。'
+        : '单机游戏可正常使用；联机请先连接服务器。');
     $('lan-hint').innerHTML = cfg
       ? '好友打开：<b>' + esc(Net.lanUrl()) + '</b>'
       : '请先配置联机服务器地址';
@@ -491,10 +497,28 @@
   }
 
   /* ── 服务器配置与房间 ── */
-  const cfg = Platform.getServerConfig();
-  $('input-server').value = cfg ? (cfg.secure ? 'https://' : 'http://') + cfg.host : '';
+  const cfgInit = Platform.getServerConfig();
+  $('input-server').value = cfgInit && Platform.serverSource() === 'manual'
+    ? (cfgInit.secure ? 'https://' : 'http://') + cfgInit.host : '';
+  $('btn-server-scan').addEventListener('click', async () => {
+    if (Platform.serverSource() === 'manual' || Platform.serverSource() === 'query') {
+      return toast('当前使用手动指定的地址；清空下方输入框并点「连接」后可恢复自动发现');
+    }
+    toast('正在扫描局域网棋社…');
+    const found = await Net.rescan();
+    updateChrome();
+    toast(found ? '已发现局域网棋社：' + found.host : '未发现局域网棋社，请确认棋社主机已启动且在同一 Wi-Fi');
+  });
   $('btn-server-save').addEventListener('click', () => {
     const raw = $('input-server').value.trim();
+    if (!raw) {
+      Platform.clearServer();
+      $('input-server').value = '';
+      Net.reconfigure();
+      updateChrome();
+      toast(Platform.isNative ? '已清除手动地址，正在重新扫描局域网棋社…' : '已清除手动服务器地址');
+      return;
+    }
     const p = Platform.setServer(raw);
     if (!p) return toast('请输入有效的服务器地址，如 192.168.55.7:3000');
     $('input-server').value = (p.secure ? 'https://' : 'http://') + p.host;
@@ -618,7 +642,8 @@
   /* ── 网络消息 ── */
   Net.onStatus(status => {
     $('net-label').textContent = status === 'online' ? '联机在线'
-      : (status === 'unconfigured' ? '未配置服务器' : '服务重连中');
+      : (status === 'discovering' ? '正在查找棋社…'
+        : (status === 'unconfigured' ? '未发现局域网棋社' : '服务重连中'));
     $('net-chip').className = 'net-chip ' + (status === 'online' ? 'online' : 'offline');
     if (status === 'online') {
       ensureName();
@@ -629,6 +654,7 @@
       state.outgoingInvite = null;
       state.incomingInvite = null;
       renderOnlineList(); renderPendingInvite(); hideIncomingInvite();
+      updateChrome();
     }
   });
   Net.onMessage(msg => {
@@ -839,26 +865,32 @@
   }
 
   /* ── 启动 ── */
-  const ver = Platform.appVersion();
-  $('app-version').textContent = ver;
-  $('ver-badge').textContent = 'v' + ver;
-  window.onUpdateStatus = (st, manifest) => {
-    const badge = $('ver-badge');
-    const hasNew = manifest && manifest.version && cmpVer(manifest.version, ver) > 0;
-    badge.textContent = hasNew ? `v${manifest.version} 可更新` : 'v' + ver;
-    badge.classList.toggle('update', !!hasNew);
-    badge.onclick = hasNew ? () => openDrawer('app') : null;
-    if (hasNew) badge.title = '发现新版本，点击前往下载安装';
-  };
   function cmpVer(a, b) {
-    const pa = String(a || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
-    const pb = String(b || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    const pa = String(a || '0').replace(/^v/, '').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    const pb = String(b || '0').replace(/^v/, '').split(/[.-]/).map(x => parseInt(x, 10) || 0);
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
       const d = (pa[i] || 0) - (pb[i] || 0);
       if (d) return d > 0 ? 1 : -1;
     }
     return 0;
   }
+  function applyVersionBadge(manifest) {
+    const ver = String(Platform.appVersion()).replace(/^v/, '');
+    $('app-version').textContent = ver;
+    const badge = $('ver-badge');
+    const hasNew = !!(manifest && manifest.version && cmpVer(manifest.version, ver) > 0);
+    badge.textContent = hasNew ? `v${manifest.version} 可更新` : 'v' + ver;
+    badge.classList.toggle('update', hasNew);
+    badge.onclick = hasNew ? () => openDrawer('app') : null;
+    badge.title = hasNew ? '发现新版本，点击前往下载安装' : '当前版本';
+  }
+  window.onUpdateStatus = (st, manifest) => applyVersionBadge(manifest);
+  applyVersionBadge(null);
+  Platform.refreshVersion().then(changed => {
+    if (!changed) return;
+    applyVersionBadge(null);
+    if (window.Updater && Updater.refresh) Updater.refresh();
+  });
   applyDrawerTabs();
   updateChrome();
   startGame();

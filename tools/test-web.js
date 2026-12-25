@@ -12,20 +12,29 @@ async function main() {
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let seq = 1;
   const pending = new Map();
+  const reqUrl = new Map();
   ws.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) {
       const { resolve, reject } = pending.get(m.id); pending.delete(m.id);
       m.error ? reject(new Error(m.error.message)) : resolve(m.result);
+    } else if (m.method === 'Network.requestWillBeSent') {
+      reqUrl.set(m.params.requestId, m.params.request.url);
     } else if (m.method === 'Runtime.exceptionThrown') {
       errors.push('异常: ' + (m.params.exceptionDetails.text || '') + ' ' +
         (m.params.exceptionDetails.exception && m.params.exceptionDetails.exception.description || ''));
     } else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') {
-      errors.push('日志: ' + m.params.entry.text + ' @ ' + (m.params.entry.url || ''));
+      /* 外部升级镜像不可达属于外部网络状况，不计入本地冒烟错误 */
+      const u = m.params.entry.url || '';
+      if (u && !u.startsWith('http://127.0.0.1') && !u.startsWith('http://localhost')) return;
+      errors.push('日志: ' + m.params.entry.text + ' @ ' + u);
     } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) {
+      if (!m.params.response.url.startsWith('http://127.0.0.1')) return;
       errors.push(`HTTP ${m.params.response.status}: ${m.params.response.url}`);
     } else if (m.method === 'Network.loadingFailed') {
-      errors.push(`网络失败: ${m.params.errorText} (${m.params.requestId})`);
+      const u = reqUrl.get(m.params.requestId) || '';
+      if (u && !u.startsWith('http://127.0.0.1') && !u.startsWith('http://localhost')) return;
+      errors.push(`网络失败: ${m.params.errorText} (${u || m.params.requestId})`);
     }
   };
   const call = (method, params) => new Promise((resolve, reject) => {
@@ -45,7 +54,7 @@ async function main() {
   await call('Page.enable');
   await call('Page.navigate', { url: APP_URL });
   await wait(800);
-  await evalJS('["yiqi_manifest_url","yiqi_mirrors","yiqi_github_repo"].forEach(k => localStorage.removeItem(k))');
+  await evalJS('["yiqi_manifest_url","yiqi_mirrors","yiqi_github_repo","yiqi_auto_update","yiqi_server"].forEach(k => localStorage.removeItem(k))');
   await call('Page.reload', { ignoreCache: true });
   await wait(900);
 
@@ -67,7 +76,9 @@ async function main() {
   await wait(150);
   check(await evalJS('!document.querySelector("[data-panel=room]").hidden'), '联机与服务器配置面板可见');
   check(await evalJS('!!document.querySelector("#online-list") && Net.clientId > 0'), '在线棋友列表与客户端 ID 就绪');
-  check(await evalJS('document.querySelector("#ver-badge").textContent.trim()') === 'v1.0.0', '顶栏显示版本号 v1.0.0');
+  check(await evalJS('!!document.querySelector("#btn-server-scan")'), '局域网自动扫描按钮存在');
+  const localVer = await evalJS('Platform.appVersion()');
+  check(await evalJS('document.querySelector("#ver-badge").textContent.trim()') === 'v' + localVer, '顶栏显示版本号 v' + localVer);
   await evalJS('document.querySelector(".drawer-tabs button[data-tab=app]").click()');
   await wait(150);
   check(await evalJS('!!document.querySelector("#updater-body")'), '升级与镜像面板可见');

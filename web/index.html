@@ -20,7 +20,7 @@
       </div>
     </div>
     <div class="topbar-right">
-      <span class="net-chip" id="net-chip"><i class="dot"></i><span id="net-label">连接中…</span></span>
+      <span class="net-chip" id="net-chip"><i class="dot"></i><span id="net-label">正在查找棋社…</span></span>
       <button class="icon-btn" id="btn-max" title="棋盘最大化（Esc 退出）" aria-label="最大化棋盘">⤢</button>
       <button class="icon-btn" id="btn-sound" title="音效开关" aria-label="音效开关">♪</button>
       <button class="icon-btn btn-drawer" id="btn-drawer" title="设置与联机" aria-label="设置与联机">☰</button>
@@ -127,13 +127,22 @@
 
         <section class="drawer-section" data-panel="room" hidden>
           <div class="panel">
-            <div class="panel-title"><span>联机服务器</span><small>SERVER</small></div>
-            <label class="field-label">地址（局域网 IP 或公网域名，可带端口/https）</label>
+            <div class="panel-title"><span>局域网棋社</span><small>LAN</small></div>
+            <p class="size-tip" id="discover-tip">同一 Wi-Fi 下自动发现棋社服务并连接，无需填写地址。</p>
+            <div class="btn-row">
+              <button class="btn primary full" id="btn-server-scan">扫描局域网棋社</button>
+            </div>
+            <p class="size-tip" id="server-tip"></p>
+          </div>
+
+          <div class="panel">
+            <div class="panel-title"><span>手动指定服务器</span><small>SERVER</small></div>
+            <label class="field-label">地址（跨网段 / 公网时填写；留空后点「连接」恢复自动发现）</label>
             <div class="join-row">
               <input id="input-server" class="text-input" placeholder="192.168.55.7:3000">
               <button class="btn" id="btn-server-save">连接</button>
             </div>
-            <p class="size-tip" id="server-tip"></p>
+            <p class="size-tip">手动地址优先于自动发现；清空输入框再点「连接」即可清除。</p>
           </div>
 
           <div class="panel">

@@ -1,5 +1,5 @@
 /* 升级与多镜像自动切换
- * - 版本清单来自 GitHub（可在设置中改仓库/清单地址）
+ * - 版本清单由 GitHub 维护（releases/latest/download/version.json），优先通过镜像读取，raw 兜底
  * - APK 下载只走镜像站，不走 GitHub 直链
  * - 支持内置 / 用户自定义镜像、健康检查、失败自动切换、SHA-256 校验、原生安装
  */
@@ -10,6 +10,7 @@
   const LS_MANIFEST = 'yiqi_manifest_url';
   const LS_AUTO = 'yiqi_auto_update';
   const TIMEOUT = 8000;
+  const MANIFEST_TIMEOUT = 4500;
   const COOLDOWN = 10 * 60 * 1000;
 
   let current = null;          // 最新可用的版本清单
@@ -20,6 +21,7 @@
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const repo = () => Platform.store.get(LS_REPO, CFG.githubRepo || '');
   const manifestUrl = () => Platform.store.get(LS_MANIFEST, CFG.manifestUrl || '');
+  const rawManifest = () => `https://raw.githubusercontent.com/${repo()}/main/releases/version.json`;
   const configured = () => repo() && !['yiqi-club/yiqi-chess', 'yiqi-club/yiqi-chess'].includes(repo());
   const autoEnabled = () => Platform.store.get(LS_AUTO, '1') !== '0';
   const notify = () => { if (global.onUpdateStatus) global.onUpdateStatus(status, current); };
@@ -42,6 +44,27 @@
       .replace(/\{tag\}/g, 'v' + v)
       .replace(/\{file\}/g, file);
   }
+
+  /* 版本清单候选地址：自定义清单 > 各镜像的 releases/latest/download/version.json > raw 兜底 */
+  function manifestSources() {
+    const out = [];
+    const explicit = Platform.store.get(LS_MANIFEST, '');
+    if (explicit && explicit !== rawManifest()) out.push(explicit);
+    const patterns = [...(CFG.mirrors || []), ...getMirrors()];
+    const repoPath = `https://github.com/${repo()}/releases/latest/download/version.json`;
+    for (const m of patterns) {
+      const tpl = String((m && m.url) || '');
+      const idx = tpl.indexOf('https://github.com');
+      if (idx > 0) {
+        const u = tpl.slice(0, idx) + repoPath;
+        if (!out.includes(u)) out.push(u);
+      }
+    }
+    const raw = rawManifest();
+    if (!out.includes(raw)) out.push(raw);
+    return out;
+  }
+
   function isMirrorAvailable(m) {
     const f = failures.get(m.url);
     return !f || !f.until || f.until < Date.now();
@@ -55,14 +78,22 @@
   function markSuccess(url) { failures.delete(url); }
 
   function cmpVersion(a, b) {
-    const pa = String(a || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
-    const pb = String(b || '0').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    const pa = String(a || '0').replace(/^v/, '').split(/[.-]/).map(x => parseInt(x, 10) || 0);
+    const pb = String(b || '0').replace(/^v/, '').split(/[.-]/).map(x => parseInt(x, 10) || 0);
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
       const d = (pa[i] || 0) - (pb[i] || 0);
       if (d) return d > 0 ? 1 : -1;
     }
     return 0;
   }
+  /* 有新版本？原生端优先用 versionCode 判断，Web 端按版本号逐段比较 */
+  function isNewer(manifest) {
+    if (!manifest) return false;
+    const localCode = Platform.appVersionCode ? Platform.appVersionCode() : 0;
+    if (manifest.code && localCode > 0) return Number(manifest.code) > localCode;
+    return cmpVersion(manifest.version, Platform.appVersion()) > 0;
+  }
+
   async function fetchText(url, timeout) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeout || TIMEOUT);
@@ -91,19 +122,17 @@
     }
     status = { state: 'checking', mirror: '', percent: 0, message: '正在读取版本清单…' };
     render();
-    const sources = [];
-    if (manifestUrl()) sources.push(manifestUrl());
     let manifest = null, used = '';
-    for (const src of sources) {
+    for (const src of manifestSources()) {
       try {
-        const data = JSON.parse(await fetchText(src, 6000));
+        const data = JSON.parse(await fetchText(src, MANIFEST_TIMEOUT));
         if (data && data.version && data.apk && data.apk.name && data.apk.sha256) {
           manifest = data; used = src; break;
         }
       } catch (_) {}
     }
     if (!manifest) {
-      status = { state: 'error', mirror: '', percent: 0, message: '暂时无法获取版本清单（离线或仓库未配置）' };
+      status = { state: 'error', mirror: '', percent: 0, message: '暂时无法获取版本清单（离线或镜像不可用）' };
       render();
       if (!silent) global.Toast && global.Toast('无法获取版本清单');
       return null;
@@ -111,14 +140,15 @@
     manifest._source = used;
     current = manifest;
     const local = Platform.appVersion().replace(/^v/, '');
-    const newer = cmpVersion(manifest.version, local) > 0;
+    const newer = isNewer(manifest);
     status = {
       state: newer ? 'available' : 'latest', mirror: '', percent: 0,
       message: newer ? `发现新版本 v${manifest.version}` : `当前已是最新版本 v${local}`
     };
     render();
-    if (newer && silent && autoEnabled()) {
-      setTimeout(() => { if (status.state === 'available') download(true); }, 400);
+    /* 自动下载：静默检查遵循「自动更新」开关；手动点击检查更新则直接开始走镜像下载 */
+    if (newer && (silent ? autoEnabled() : true)) {
+      setTimeout(() => { if (status.state === 'available') download(silent); }, 400);
     }
     if (!silent && global.Toast) global.Toast(status.message);
     return manifest;
@@ -128,11 +158,13 @@
     const list = getMirrors().filter(m => m.url && isMirrorAvailable(m));
     const checks = await Promise.all(list.map(async m => {
       const url = expand(m.url, current);
-      const ok = await head(url, 5000);
+      const ok = await head(url, 4500);
       if (!ok) markFailure(m.url);
-      return { ...m, url, ok };
+      return { name: m.name, url, ok };
     }));
-    return checks.filter(x => x.ok).sort((a, b) => a.name.localeCompare(b.name));
+    /* 若所有 HEAD 检查都失败（部分镜像不支持 HEAD），仍按原顺序尝试 GET */
+    const okList = checks.filter(x => x.ok);
+    return (okList.length ? okList : checks).map(x => ({ name: x.name, url: x.url }));
   }
 
   async function sha256(buffer) {
@@ -151,18 +183,17 @@
     /* APK 原生端：把镜像列表交给原生插件执行多镜像下载、校验与安装 */
     if (Platform.isNative && global.YiqiNative && typeof global.YiqiNative.downloadAndInstall === 'function') {
       try {
-        status = { state: 'downloading', mirror: '原生下载中', percent: 0,
+        status = { state: 'downloading', mirror: mirrors[0].name, percent: 0,
           message: auto ? '发现新版本，正在自动通过镜像下载…' : '正在通过镜像下载…' };
         render();
-        const urls = mirrors.map(m => m.url);
         await global.YiqiNative.downloadAndInstall({
-          urls, sha256: current.apk.sha256, size: current.apk.size || 0,
+          urls: mirrors.map(m => m.url), sha256: current.apk.sha256, size: current.apk.size || 0,
           fileName: current.apk.name, version: current.version
         });
-        status = { state: 'done', mirror: '', percent: 100, message: '已开始安装' };
+        status = { state: 'done', mirror: '', percent: 100, message: '下载校验通过，已调起系统安装' };
         render();
       } catch (e) {
-        status = { state: 'error', mirror: '', percent: 0, message: '安装失败：' + (e.message || e) };
+        status = { state: 'error', mirror: '', percent: 0, message: '升级失败：' + (e.message || e) };
         render();
       }
       return;
@@ -199,7 +230,7 @@
         }
         markSuccess(m.url);
         saveBlob(new Blob([buf], { type: 'application/vnd.android.package-archive' }), current.apk.name);
-        status = { state: 'done', mirror: m.name, percent: 100, message: '下载校验通过，已保存 ' + current.apk.name };
+        status = { state: 'done', mirror: m.name, percent: 100, message: `下载校验通过（${m.name}），已保存 ${current.apk.name}` };
         render();
         if (global.Toast) global.Toast('下载完成：' + current.apk.name);
         return;
@@ -240,7 +271,7 @@
     }
     html += `<div class="upd-actions">
       <button class="btn" id="btn-upd-check">检查更新</button>
-      ${current && cmpVersion(current.version, local) > 0 ? '<button class="btn primary" id="btn-upd-download">下载并安装</button>' : ''}
+      ${isNewer(current) ? '<button class="btn primary" id="btn-upd-download">下载并安装</button>' : ''}
     </div>
     <label class="field-label" style="margin-top:10px;display:flex;align-items:center;gap:8px;cursor:pointer">
       <input type="checkbox" id="chk-auto-update" ${autoEnabled() ? 'checked' : ''}>
@@ -256,7 +287,7 @@
         <input id="input-mirror" class="text-input" placeholder="镜像模板，如 https://m.example.com/yiqi/{file}">
         <button class="btn" id="btn-mirror-add">添加</button>
       </div>
-      <p class="size-tip">占位符：{file} {version} {tag} {repo}。清单由 GitHub 维护，安装包只从镜像下载。</p>
+      <p class="size-tip">占位符：{file} {version} {tag} {repo}。版本清单与安装包均优先走镜像，GitHub 直链仅作兜底。</p>
       <div class="join-row" style="margin-top:8px">
         <input id="input-repo" class="text-input" value="${esc(repo())}" placeholder="GitHub 仓库 owner/repo">
         <button class="btn" id="btn-repo-save">保存</button>
@@ -300,7 +331,9 @@
       render();
       if (CFG.checkOnStart && configured()) setTimeout(() => check(true), 1500);
     },
-    check, download, getMirrors, addMirror(url) {
+    refresh() { render(); },
+    check, download, getMirrors,
+    addMirror(url) {
       const list = getMirrors(); list.push({ name: '自定义镜像', url }); saveMirrors(list); render();
     }
   };

@@ -9,11 +9,14 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const dgram = require('dgram');
 const crypto = require('crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
+const DISCOVERY_PORT = Number(process.env.DISCOVERY_PORT || 3001);   // 局域网 UDP 自动发现端口
+const DISCOVERY_MAGIC = 'YUNYU_YIQU_DISCOVER';
 const WEB_ROOT = path.resolve(process.env.WEB_ROOT || path.join(__dirname, '..', 'web'));
 const AUTH_TOKEN = process.env.AUTH_TOKEN || '';           // 公网部署时设置，客户端 ws://host/ws?token=xxx
 const PROTOCOL_VERSION = 2;
@@ -174,7 +177,7 @@ const server = http.createServer((req, res) => {
   catch (_) { res.writeHead(400); return res.end('Bad Request'); }
   if (pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    return res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, rooms: rooms.size, users: clients.size, port: PORT }));
+    return res.end(JSON.stringify({ ok: true, protocol: PROTOCOL_VERSION, rooms: rooms.size, users: clients.size, port: PORT, discoveryPort: DISCOVERY_PORT }));
   }
   if (pathname === '/config') {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -418,11 +421,51 @@ const heartbeat = setInterval(() => {
 }, HEARTBEAT_MS);
 wss.on('connection', ws => { ws._clientAlive = true; ws.on('pong', () => { ws._clientAlive = true; }); });
 
+/* 局域网自动发现：APK 向 UDP DISCOVERY_PORT 广播探测包，本服务回告 WebSocket 端口与设备名
+ * 这样同一 Wi-Fi 下的手机/平板无需手动填写服务器地址 */
+let discoverySocket = null;
+function startDiscovery() {
+  if (discoverySocket) return;
+  try {
+    discoverySocket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    discoverySocket.on('error', err => {
+      console.error('[yunyu-yiqu] 发现服务异常:', err.message);
+      try { discoverySocket.close(); } catch (_) {}
+      discoverySocket = null;
+    });
+    discoverySocket.on('message', (msg, rinfo) => {
+      const text = msg.toString('utf8').trim();
+      if (text !== DISCOVERY_MAGIC) return;
+      const reply = Buffer.from(JSON.stringify({
+        app: 'yunyu-yiqu',
+        protocol: PROTOCOL_VERSION,
+        port: PORT,
+        wsPath: '/ws',
+        name: os.hostname(),
+        addresses: lanAddresses().map(a => a.address)
+      }));
+      try { discoverySocket.send(reply, 0, reply.length, rinfo.port, rinfo.address); } catch (_) {}
+    });
+    discoverySocket.bind(DISCOVERY_PORT, () => {
+      try { discoverySocket.setBroadcast(true); } catch (_) {}
+      console.log(`[yunyu-yiqu] 局域网自动发现已开启（UDP ${DISCOVERY_PORT}）`);
+    });
+  } catch (e) {
+    console.error('[yunyu-yiqu] 无法启动发现服务:', e.message);
+  }
+}
+function stopDiscovery() {
+  if (discoverySocket) { try { discoverySocket.close(); } catch (_) {} discoverySocket = null; }
+}
+
+process.on('SIGTERM', () => { stopDiscovery(); clearInterval(heartbeat); wss.close(); server.close(() => process.exit(0)); });
+
 server.listen(PORT, HOST, () => {
   console.log(`[yunyu-yiqu] Web + WebSocket 已启动: http://${HOST}:${PORT}`);
   console.log(`[yunyu-yiqu] 静态目录: ${WEB_ROOT}`);
   console.log(`[yunyu-yiqu] 局域网地址: ${lanAddresses().map(a => a.address).join(', ')}`);
   if (AUTH_TOKEN) console.log('[yunyu-yiqu] 鉴权已开启（公网模式）');
+  startDiscovery();
 });
 
-process.on('SIGINT', () => { clearInterval(heartbeat); wss.close(); server.close(() => process.exit(0)); });
+process.on('SIGINT', () => { stopDiscovery(); clearInterval(heartbeat); wss.close(); server.close(() => process.exit(0)); });
