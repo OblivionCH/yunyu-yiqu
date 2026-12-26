@@ -1,6 +1,6 @@
 {
   "name": "yunyu-yiqu",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "云屿弈趣 — 模块化棋牌小游戏集合（Web / Android APK / 后续小程序）",
   "scripts": {

@@ -269,6 +269,12 @@ public class YiqiNativePlugin extends Plugin {
                         install(apk);
                         runOnUi(() -> call.resolve());
                         return;
+                    } catch (InstallBlockedException e) {
+                        /* 安装被系统限制（未授权「安装未知应用」）：换镜像重新下载解决不了问题，
+                         * 立即返回并让用户授权后走 installCached 续装（安装包已在缓存且校验通过） */
+                        String msg = "INSTALL_BLOCKED::" + e.getMessage();
+                        runOnUi(() -> call.reject(msg));
+                        return;
                     } catch (Exception e) {
                         lastError = e.getMessage() == null ? e.toString() : e.getMessage();
                     }
@@ -279,6 +285,26 @@ public class YiqiNativePlugin extends Plugin {
                 runOnUi(() -> call.reject(e.getMessage() == null ? e.toString() : e.getMessage()));
             }
         });
+    }
+
+    /* 续装缓存安装包：downloadAndInstall 校验通过后 APK 留在 cache/yiqi-update.apk，
+     * 用户在系统设置授权「安装未知应用」后，无需重新下载直接调起安装 */
+    @PluginMethod
+    public void installCached(PluginCall call) {
+        Context ctx = getContext();
+        File apk = new File(ctx.getCacheDir(), "yiqi-update.apk");
+        if (!apk.exists() || apk.length() < 1024) {
+            call.reject("缓存安装包不存在或已失效，请重新下载");
+            return;
+        }
+        try {
+            install(apk);
+            call.resolve();
+        } catch (InstallBlockedException e) {
+            call.reject("INSTALL_BLOCKED::" + e.getMessage());
+        } catch (Exception e) {
+            call.reject(e.getMessage() == null ? e.toString() : e.getMessage());
+        }
     }
 
     @PluginMethod
@@ -326,10 +352,19 @@ public class YiqiNativePlugin extends Plugin {
         try (InputStream in = conn.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
             byte[] buf = new byte[32768];
             int n;
+            long lastNotify = 0;
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
                 md.update(buf, 0, n);
                 total += n;
+                /* 下载进度推给 JS（节流 300ms），驱动升级面板进度条 */
+                long now = System.currentTimeMillis();
+                if (expectedSize > 0 && now - lastNotify > 300) {
+                    JSObject d = new JSObject();
+                    d.put("percent", (int) Math.min(99, total * 100 / expectedSize));
+                    notifyListeners("downloadProgress", d);
+                    lastNotify = now;
+                }
             }
         } finally {
             conn.disconnect();
@@ -353,7 +388,7 @@ public class YiqiNativePlugin extends Plugin {
                     Uri.parse("package:" + ctx.getPackageName()));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(intent);
-            throw new Exception("请先在系统设置中允许本应用安装未知来源应用，再点击更新");
+            throw new InstallBlockedException("系统未允许本应用安装应用：已打开授权设置页，请开启「允许安装未知应用」后返回，点击「继续安装」");
         }
         Uri uri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apk);
         Intent intent = new Intent(Intent.ACTION_VIEW);
@@ -361,6 +396,11 @@ public class YiqiNativePlugin extends Plugin {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(intent);
+    }
+
+    /* 系统限制安装（Android 8+ 默认不允许 App 自装 APK）与下载失败分开处理 */
+    private static class InstallBlockedException extends Exception {
+        InstallBlockedException(String msg) { super(msg); }
     }
 
     private static String hex(byte[] data) {

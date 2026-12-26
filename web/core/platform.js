@@ -420,6 +420,7 @@
       startLanServer: () => np.startLanServer(),
       getPeers: () => np.getPeers(),
       downloadAndInstall: opts => np.downloadAndInstall(opts),
+      installCached: () => np.installCached(),
       keepAwake: () => np.keepAwake(),
       allowSleep: () => np.allowSleep(),
       openUnknownSources: () => np.openUnknownSources()

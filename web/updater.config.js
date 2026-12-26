@@ -3,7 +3,7 @@
  * GitHub Actions 会自动签名构建 APK、创建 Release（含 version.json）并更新 releases/version.json
  */
 window.UPDATER_CONFIG = {
-  appVersion: '1.0.7',
+  appVersion: '1.0.8',
   githubRepo: 'OblivionCH/yunyu-yiqu',
   manifestUrl: 'https://raw.githubusercontent.com/OblivionCH/yunyu-yiqu/main/releases/version.json',
   /* 云屿软件中心（同一局域网内的电脑上运行，端口 8787）作为首选更新源：

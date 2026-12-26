@@ -221,6 +221,26 @@
     return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
   }
 
+  /* 授权后续装：原生缓存里已校验通过的安装包直接调起安装 */
+  async function installCached() {
+    if (!(Platform.isNative && global.YiqiNative && typeof global.YiqiNative.installCached === 'function')) {
+      return global.Toast && global.Toast('当前环境不支持');
+    }
+    if (status.state === 'downloading') return;
+    status = { state: 'downloading', mirror: '', percent: 100, message: '正在调起系统安装…' };
+    render();
+    try {
+      await global.YiqiNative.installCached();
+      status = { state: 'done', mirror: '', percent: 100, message: '已调起系统安装' };
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      status = msg.includes('INSTALL_BLOCKED::')
+        ? { state: 'ready-install', mirror: '', percent: 100, message: '仍未授权：请在系统设置中开启「允许安装未知应用」后，再点「继续安装」' }
+        : { state: 'error', mirror: '', percent: 0, message: '安装失败：' + msg };
+    }
+    render();
+  }
+
   async function download(auto) {
     if (status.state === 'downloading') return;
     if (!current) return global.Toast && global.Toast('请先检查更新');
@@ -245,7 +265,14 @@
         status = { state: 'done', mirror: '', percent: 100, message: '下载校验通过，已调起系统安装' };
         render();
       } catch (e) {
-        status = { state: 'error', mirror: '', percent: 0, message: '升级失败：' + (e.message || e) };
+        const msg = String((e && e.message) || e);
+        if (msg.includes('INSTALL_BLOCKED::')) {
+          /* 系统未授权「安装未知应用」：安装包已下载校验通过，授权后点「继续安装」即可，无需重新下载 */
+          status = { state: 'ready-install', mirror: '', percent: 100,
+            message: '安装包已下载并校验通过，但系统未允许本应用安装应用。请在弹出的设置页开启「允许安装未知应用」后返回，点击「继续安装」' };
+        } else {
+          status = { state: 'error', mirror: '', percent: 0, message: '升级失败：' + msg };
+        }
         render();
       }
       return;
@@ -306,52 +333,69 @@
     notify();
     const body = document.getElementById('updater-body');
     if (!body) return;
-    const mirrors = getMirrors();
     const local = Platform.appVersion().replace(/^v/, '');
-    let html = `<div class="upd-row"><span>当前版本</span><b>v${esc(local)}</b></div>`;
+    const newer = isNewer(current);
     const mchubBase = lanBase || Platform.store.get(LS_MCHUB_CUSTOM, '') || Platform.store.get(LS_MCHUB_LAST, '');
-    if (mchubBase) html += `<div class="upd-row"><span>云屿软件中心（局域网）</span><b style="word-break:break-all;text-align:right">${esc(mchubBase.replace(/^https?:\/\//, ''))}</b></div>`;
-    if (!configured()) html += `<p class="size-tip">升级清单由 GitHub 维护，下载走下方镜像站。填写你的 GitHub 仓库后即可检查更新。</p>`;
+    const source = current ? (current._source || '') : (mchubBase ? mchubBase + ' · 云屿软件中心' : '');
+
+    /* 常规视图：版本行 + 状态卡片 + 主按钮；高级配置折叠进 details */
+    let html = `<div class="upd-row"><span>当前版本</span><b>v${esc(local)}</b></div>`;
     if (current) {
-      html += `<div class="upd-row"><span>最新版本</span><b>v${esc(current.version)}</b></div>`;
-      if (current.notes) html += `<p class="size-tip">${esc(current.notes).replace(/\n/g, '<br>')}</p>`;
+      html += `<div class="upd-card">
+        <div class="upd-card-head"><b>发现新版本 v${esc(current.version)}</b>
+          ${source ? `<small title="${esc(source)}">${esc(source.replace(/^https?:\/\//, '').slice(0, 42))}</small>` : ''}</div>
+        ${current.notes ? `<p class="size-tip">${esc(current.notes).replace(/\n/g, '<br>')}</p>` : ''}</div>`;
     }
     if (status.state === 'downloading') {
       html += `<div class="upd-row"><span>${esc(status.message)}</span><b>${status.percent}%</b></div>
         <div style="height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px">
-          <div style="height:100%;width:${status.percent}%;background:var(--green)"></div></div>`;
+          <div style="height:100%;width:${status.percent}%;background:var(--green);transition:width .3s"></div></div>`;
     } else if (status.message) {
       html += `<p class="size-tip">${esc(status.message)}</p>`;
     }
+    const primaryBtn =
+      status.state === 'downloading' ? '' :
+      status.state === 'ready-install' ? '<button class="btn primary" id="btn-upd-install">继续安装</button>' :
+      newer ? '<button class="btn primary" id="btn-upd-download">下载并安装</button>' : '';
     html += `<div class="upd-actions">
       <button class="btn" id="btn-upd-check">检查更新</button>
-      ${isNewer(current) ? '<button class="btn primary" id="btn-upd-download">下载并安装</button>' : ''}
+      ${primaryBtn}
     </div>
     <label class="field-label" style="margin-top:10px;display:flex;align-items:center;gap:8px;cursor:pointer">
       <input type="checkbox" id="chk-auto-update" ${autoEnabled() ? 'checked' : ''}>
-      发现新版本时自动走镜像下载安装包
+      自动检查并下载新版本
     </label>`;
-    html += `<label class="field-label" style="margin-top:12px">下载镜像（可配置多个，自动测速与切换）</label><div class="mirror-list">`;
+
+    /* 高级设置：镜像/仓库等维护项折叠，不干扰普通用户 */
+    const mirrors = getMirrors();
+    html += `<details class="upd-adv"><summary>高级设置（镜像与更新源）</summary>
+      <div class="upd-adv-body">
+        ${mchubBase ? `<p class="size-tip">云屿软件中心（局域网自动发现）：${esc(mchubBase.replace(/^https?:\/\//, ''))}</p>` : ''}
+        <p class="size-tip">下载镜像（自动测速与切换，镜像站比 GitHub 直链快）</p>
+        <div class="mirror-list">`;
     html += mirrors.map((m, i) => {
       const cls = !isMirrorAvailable(m) ? 'bad' : '';
       return `<div class="mirror-item"><i class="${cls}"></i><span title="${esc(m.url)}">${esc(m.name || m.url)} · ${esc(m.url)}</span><button data-del="${i}" title="移除">✕</button></div>`;
     }).join('');
     html += `</div>
-      <div class="join-row" style="margin-top:8px">
-        <input id="input-mirror" class="text-input" placeholder="镜像模板，如 https://m.example.com/yiqi/{file}">
-        <button class="btn" id="btn-mirror-add">添加</button>
-      </div>
-      <p class="size-tip">占位符：{file} {version} {tag} {repo}。版本清单与安装包均优先走镜像，GitHub 直链仅作兜底。</p>
-      <div class="join-row" style="margin-top:8px">
-        <input id="input-repo" class="text-input" value="${esc(repo())}" placeholder="GitHub 仓库 owner/repo">
-        <button class="btn" id="btn-repo-save">保存</button>
-      </div>`;
+        <div class="join-row" style="margin-top:8px">
+          <input id="input-mirror" class="text-input" placeholder="镜像模板，如 https://m.example.com/yiqi/{file}">
+          <button class="btn" id="btn-mirror-add">添加</button>
+        </div>
+        <p class="size-tip">占位符：{file} {version} {tag} {repo}</p>
+        <div class="join-row" style="margin-top:8px">
+          <input id="input-repo" class="text-input" value="${esc(repo())}" placeholder="GitHub 仓库 owner/repo">
+          <button class="btn" id="btn-repo-save">保存</button>
+        </div>
+      </div></details>`;
     body.innerHTML = html;
 
     const chk = document.getElementById('btn-upd-check');
     if (chk) chk.onclick = () => check(false);
     const dl = document.getElementById('btn-upd-download');
     if (dl) dl.onclick = () => download();
+    const ins = document.getElementById('btn-upd-install');
+    if (ins) ins.onclick = () => installCached();
     const auto = document.getElementById('chk-auto-update');
     if (auto) auto.onchange = () => { Platform.store.set(LS_AUTO, auto.checked ? '1' : '0'); };
     const add = document.getElementById('btn-mirror-add');
@@ -382,11 +426,24 @@
 
   global.Updater = {
     init() {
+      /* 原生下载进度事件：实时驱动面板进度条 */
+      const np = Platform.isNative && global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.YiqiNative;
+      if (np && typeof np.addListener === 'function') {
+        try {
+          np.addListener('downloadProgress', d => {
+            if (status.state === 'downloading' && d && typeof d.percent === 'number') {
+              status.percent = d.percent; render();
+            }
+          });
+        } catch (_) {}
+      }
       render();
       if (CFG.checkOnStart && configured()) setTimeout(() => check(true), 1500);
     },
     refresh() { render(); },
-    check, download, getMirrors,
+    /* 测试/截图辅助：直接注入内部状态后重渲染（不影响正常流程） */
+    _debugSet(st, manifest) { status = st; if (manifest && manifest.version) current = manifest; render(); },
+    check, download, installCached, getMirrors,
     latestVersion() { return current && current.version ? current.version : ''; },
     /* 联机层发现棋社后，把同一台电脑上的软件中心地址告诉升级模块；
      * 若此前检查失败，立即静默重试一次（公网不可达时软件中心往往可达） */

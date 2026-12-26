@@ -463,6 +463,15 @@ body.board-max .upd-banner { top: calc(48px + var(--safe-t)); }
 .upd-row.bad b { color: var(--accent); }
 .upd-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
 .upd-actions .btn { flex: 1; }
+.upd-card { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(46,107,86,.08); border: 1px solid rgba(46,107,86,.22); }
+.upd-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.upd-card-head b { font-size: 12.5px; color: var(--green); }
+.upd-card-head small { font-size: 10px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upd-adv { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.upd-adv summary { font-size: 11px; color: var(--ink-faint); cursor: pointer; user-select: none; list-style: none; display: flex; align-items: center; gap: 5px; }
+.upd-adv summary::before { content: '▸'; transition: transform .15s; font-size: 10px; }
+.upd-adv[open] summary::before { transform: rotate(90deg); }
+.upd-adv-body { padding-top: 8px; }
 .mirror-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .mirror-item { display: flex; align-items: center; gap: 6px; font-size: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 .mirror-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
